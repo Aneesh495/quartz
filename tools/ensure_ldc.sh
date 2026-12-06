@@ -22,10 +22,10 @@ os="$(uname -s)"
 arch="$(uname -m)"
 asset=""
 case "${os}-${arch}" in
-  Darwin-arm64) asset="ldc2-${VER}-osx-arm64.tar.xz" ;;
-  Darwin-x86_64) asset="ldc2-${VER}-osx-x86_64.tar.xz" ;;
-  Linux-x86_64) asset="ldc2-${VER}-linux-x86_64.tar.xz" ;;
-  Linux-aarch64|Linux-arm64) asset="ldc2-${VER}-linux-aarch64.tar.xz" ;;
+  Darwin-arm64) asset="ldc2-${VER}-osx-arm64.tar.xz" ; expected_sha256="157267042f10b047210619314aa719b4f0bf887601e93b1c634aa1ecb3c546e4" ;;
+  Darwin-x86_64) asset="ldc2-${VER}-osx-x86_64.tar.xz" ; expected_sha256="5bcff48b63c56a45dbaacdb0c5bddc8ea6be86d4a0c7b2c7c8318e047f721181" ;;
+  Linux-x86_64) asset="ldc2-${VER}-linux-x86_64.tar.xz" ; expected_sha256="4a439457f0fe59e69d02fd6b57549fc3c87ad0f55ad9fb9e42507b6f8e327c8f" ;;
+  Linux-aarch64|Linux-arm64) asset="ldc2-${VER}-linux-aarch64.tar.xz" ; expected_sha256="1c4b950a13d53379ed4f564366c27ec56d6261e21686880d70c7486b3e8c7ba8" ;;
   *)
     echo "Quartz does not know an LDC build for ${os} ${arch}." >&2
     echo "Install ldc2 or dmd, put dub on PATH, and rerun make." >&2
@@ -39,6 +39,15 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "Fetching ${asset}"
 curl -fL --retry 3 --retry-delay 2 "$url" -o "$tmp/ldc.tar.xz"
+if command -v sha256sum >/dev/null 2>&1; then
+  actual_sha256="$(sha256sum "$tmp/ldc.tar.xz")"
+else
+  actual_sha256="$(shasum -a 256 "$tmp/ldc.tar.xz")"
+fi
+if [[ "${actual_sha256%% *}" != "$expected_sha256" ]]; then
+  echo "Checksum mismatch for ${asset}; refusing to extract the archive." >&2
+  exit 1
+fi
 tar -xJf "$tmp/ldc.tar.xz" -C "$tmp"
 
 prefix=""

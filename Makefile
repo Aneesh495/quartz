@@ -39,7 +39,12 @@ demo: all
 	./quartz run examples/ofdm_wifi.qz --out .runtime/wifi
 
 toolchain:
-	@bash $(ROOT)/tools/ensure_ldc.sh
+	@if [ -n "$(COMPILER)" ]; then \
+		command -v "$(COMPILER)" >/dev/null || { printf '%s\n' "Quartz compiler not found: $(COMPILER)" >&2; exit 1; }; \
+		command -v "$(DUB)" >/dev/null || { printf '%s\n' "Quartz Dub not found: $(DUB)" >&2; exit 1; }; \
+	else \
+		bash "$(ROOT)/tools/ensure_ldc.sh"; \
+	fi
 
 clean:
 	-$(DUB) clean

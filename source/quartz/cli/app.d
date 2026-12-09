@@ -6,7 +6,7 @@ import quartz.cli.loopback : loopbackCommand;
 import quartz.cli.run : runFile;
 import quartz.cli.theory : theoryCommand;
 import quartz.error : QuartzError, formatError;
-import std.conv : to;
+import std.conv : ConvException, to;
 import std.stdio : stderr, writeln;
 
 int runQuartz(string[] args) {
@@ -52,10 +52,10 @@ int dispatch(string[] args) {
         }
         return berCommand(
             args[2],
-            to!double(option(args, "--from", "0")),
-            to!double(option(args, "--to", "8")),
-            to!double(option(args, "--step", "2")),
-            to!int(option(args, "--bits", "0"))
+            numberOption!double(args, "--from", "0"),
+            numberOption!double(args, "--to", "8"),
+            numberOption!double(args, "--step", "2"),
+            numberOption!int(args, "--bits", "0")
         );
     }
     stderr.writeln("unknown command: ", cmd);
@@ -76,7 +76,10 @@ void writeHelp() {
 
 string option(string[] args, string key, string fallback) {
     foreach (i, arg; args) {
-        if (arg == key && i + 1 < args.length) {
+        if (arg == key) {
+            if (i + 1 >= args.length || (args[i + 1].length >= 2 && args[i + 1][0 .. 2] == "--")) {
+                throw new QuartzError(key ~ " requires a value");
+            }
             return args[i + 1];
         }
         if (arg.length > key.length && arg[0 .. key.length] == key && arg[key.length] == '=') {
@@ -86,7 +89,26 @@ string option(string[] args, string key, string fallback) {
     return fallback;
 }
 
+T numberOption(T)(string[] args, string key, string fallback) {
+    try {
+        auto value = to!T(option(args, key, fallback));
+        static if (is(T == double)) {
+            import std.math : isFinite;
+            if (!isFinite(value)) {
+                throw new QuartzError(key ~ " requires a finite number");
+            }
+        }
+        return value;
+    } catch (ConvException) {
+        throw new QuartzError(key ~ " requires a number");
+    }
+}
+
 unittest {
+    assert(runQuartz(["quartz", "ber", "unused.qz", "--from", "nope"]) == 1);
+    assert(runQuartz(["quartz", "ber", "unused.qz", "--to", "inf"]) == 1);
+    assert(runQuartz(["quartz", "theory", "bpsk", "--ebn0"]) == 1);
+    assert(runQuartz(["quartz", "run", "unused.qz", "--out", "--other"]) == 1);
     assert(dispatch(["quartz", "help"]) == 0);
     assert(dispatch(["quartz", "no-such"]) == 2);
     assert(option(["quartz", "theory", "--ebn0", "1,2"], "--ebn0", "0") == "1,2");

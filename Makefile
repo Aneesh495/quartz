@@ -11,17 +11,17 @@ DUB ?= dub
 
 all: toolchain
 	@compiler='$(COMPILER)'; \
-	if [ -z "$$compiler" ]; then compiler=$$(bash $(ROOT)/tools/compiler.sh); fi; \
+	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
 	$(DUB) build --compiler="$$compiler" --build=debug
 
 release: toolchain
 	@compiler='$(COMPILER)'; \
-	if [ -z "$$compiler" ]; then compiler=$$(bash $(ROOT)/tools/compiler.sh); fi; \
+	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
 	$(DUB) build --compiler="$$compiler" --build=release
 
 test: toolchain
 	@compiler='$(COMPILER)'; \
-	if [ -z "$$compiler" ]; then compiler=$$(bash $(ROOT)/tools/compiler.sh); fi; \
+	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
 	$(DUB) test --compiler="$$compiler"
 
 check: all test

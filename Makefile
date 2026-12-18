@@ -12,17 +12,17 @@ DUB ?= dub
 all: toolchain
 	@compiler='$(COMPILER)'; \
 	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
-	$(DUB) build --compiler="$$compiler" --build=debug
+	"$(DUB)" build --compiler="$$compiler" --build=debug
 
 release: toolchain
 	@compiler='$(COMPILER)'; \
 	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
-	$(DUB) build --compiler="$$compiler" --build=release
+	"$(DUB)" build --compiler="$$compiler" --build=release
 
 test: toolchain
 	@compiler='$(COMPILER)'; \
 	if [ -z "$$compiler" ]; then compiler=$$(bash "$(ROOT)/tools/compiler.sh") || exit $$?; fi; \
-	$(DUB) test --compiler="$$compiler"
+	"$(DUB)" test --compiler="$$compiler"
 
 check: all test
 	./quartz loopback
@@ -47,5 +47,5 @@ toolchain:
 	fi
 
 clean:
-	-$(DUB) clean
+	-"$(DUB)" clean
 	rm -rf .dub .runtime quartz quartz-test

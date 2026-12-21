@@ -45,3 +45,16 @@ for target in all release test clean; do
 done
 printf 'build\nbuild\ntest\nclean\n' > "$work/expected.calls"
 diff -u "$work/expected.calls" "$DUB_FIXTURE_LOG"
+
+# The checked compiler and an explicit Dub suffice without fetching another one.
+# Hide any ambient Dub; the stub installer records accidental invocation.
+mkdir -p "$work/no-ambient-dub"
+ln -s "$(command -v bash)" "$work/no-ambient-dub/bash"
+ln -s "$work/bin/ldc2" "$work/no-ambient-dub/ldc2"
+cat > "$checkout/tools/ensure_ldc.sh" <<'BOOTSTRAP'
+#!/bin/sh
+printf '%s\n' "Unnecessary compiler bootstrap" >&2
+exit 99
+BOOTSTRAP
+make_path="$(command -v make)"
+PATH="$work/no-ambient-dub" "$make_path" -C "$checkout" all DUB="$work/custom tools/dub"

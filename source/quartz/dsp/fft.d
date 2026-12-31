@@ -89,12 +89,21 @@ C[] fftAny(const(C)[] input, bool inverse) {
 
 private C[] bluestein(const(C)[] input, bool inverse) {
     size_t n = input.length;
+    // The convolution length and modular recurrence both need 4*n
+    // representable; larger inputs cannot be allocated safely here.
+    if (n > size_t.max / 4) return [];
     size_t m = nextPow2(2 * n - 1);
     double sign = inverse ? -1.0 : 1.0;
     C[] chirp = new C[](n);
+    // exp(i*pi*k^2/n) is periodic in the integer square modulo 2*n.
+    // Advance that residue by 2*k+1 instead of forming k*k or a large
+    // floating argument. The argument stays in [0,2*pi) in magnitude.
+    const size_t period = 2 * n;
+    size_t residue = 0;
     foreach (k; 0 .. n) {
-        double ang = sign * PI * cast(double) k * cast(double) k / cast(double) n;
+        double ang = sign * PI * cast(double) residue / cast(double) n;
         chirp[k] = C.cis(ang);
+        residue = (residue + 2*k + 1) % period;
     }
     C[] a = new C[](m);
     C[] b = new C[](m);
@@ -159,4 +168,28 @@ unittest {
         assert(nearC(round[i], odd[i], 1e-8, 1e-8));
     }
     assert(near(energy(tone), energy(tone), 0.0, 0.0));
+}
+
+
+unittest {
+    import std.math : sqrt;
+    import std.stdio : writefln;
+    // A displaced impulse has a closed-form DFT. Reduce the integer phase
+    // independently before evaluating the oracle, for every complex bin.
+    enum size_t n = 32749;
+    enum size_t t = n - 7;
+    C[] input = new C[](n);
+    foreach (ref x; input) x = C(0, 0);
+    input[t] = C(1, 0);
+    auto transformed = fftAny(input, false);
+    double maxError = 0;
+    double squared = 0;
+    foreach (k, observed; transformed) {
+        auto exact = C.cis(-2.0 * PI * cast(double)((cast(ulong) k * t) % n) / cast(double)n);
+        double error = (observed - exact).mag();
+        if (error > maxError) maxError = error;
+        squared += error * error;
+    }
+    writefln("Prime-length displaced impulse n=%s max error %.12g RMS %.12g", n, maxError, sqrt(squared/n));
+    assert(maxError < 8e-12, "Bluestein phase error exceeds bounded-angle impulse tolerance");
 }

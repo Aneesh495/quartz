@@ -1,6 +1,6 @@
 module quartz.dsp.spectrum;
 
-import quartz.dsp.fft : fftRadix2;
+import quartz.dsp.fft : fftAny, fftRadix2;
 import quartz.dsp.window : hann;
 import quartz.math.complex : Complex;
 import quartz.math.special : isPow2;
@@ -13,7 +13,7 @@ import quartz.math.special : isPow2;
 
 double[] periodogram(const(double)[] samples) {
     size_t n = samples.length;
-    if (!isPow2(n) || n == 0) {
+    if (n == 0 || n > int.max) {
         return [];
     }
     auto window = hann(cast(int) n);
@@ -21,7 +21,11 @@ double[] periodogram(const(double)[] samples) {
     foreach (i, x; samples) {
         spec[i] = Complex!double(x * window[i], 0);
     }
-    fftRadix2(spec, false);
+    if (isPow2(n)) {
+        fftRadix2(spec, false);
+    } else {
+        spec = fftAny(spec, false);
+    }
     double[] power = new double[](n);
     foreach (i, bin; spec) {
         power[i] = bin.mag2();
@@ -32,7 +36,11 @@ double[] periodogram(const(double)[] samples) {
 int peakBin(const(double)[] power) {
     int best = 0;
     double mag = -1;
-    size_t limit = power.length / 2;
+    if (power.length == 0) {
+        return 0;
+    }
+    // For even n, include the unique Nyquist bin; odd n has a highest positive bin.
+    size_t limit = power.length / 2 + 1;
     foreach (i; 0 .. limit) {
         if (power[i] > mag) {
             mag = power[i];
@@ -52,4 +60,32 @@ unittest {
     }
     auto power = periodogram(tone);
     assert(peakBin(power) == cast(int) cycles);
+}
+
+
+unittest {
+    import quartz.math.approx : near;
+    import quartz.dsp.fft : dftNaive;
+    import std.math : PI, cos;
+    double[] nyquist = new double[](64);
+    foreach (i; 0 .. nyquist.length) {
+        nyquist[i] = i % 2 == 0 ? 1.0 : -1.0;
+    }
+    assert(peakBin(periodogram(nyquist)) == 32);
+
+    enum n = 63;
+    double[] tone = new double[](n);
+    auto w = hann(n);
+    auto weighted = new Complex!double[](n);
+    foreach (i; 0 .. n) {
+        tone[i] = cos(2.0 * PI * 7 * i / n);
+        weighted[i] = Complex!double(tone[i] * w[i], 0);
+    }
+    auto power = periodogram(tone);
+    auto reference = dftNaive(weighted, false);
+    assert(power.length == n);
+    assert(peakBin(power) == 7);
+    foreach (i; 0 .. n) {
+        assert(near(power[i], reference[i].mag2(), 1e-9, 1e-10));
+    }
 }

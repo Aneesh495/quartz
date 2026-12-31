@@ -1,59 +1,96 @@
 module quartz.dsp.cic;
 
 import quartz.math.approx : near;
+import std.exception : enforce;
+import std.math : abs;
 
-// A cascaded integrator-comb decimator. The DC gain of an N-stage comb with
-// rate change R and differential delay M is (R*M)^N. The test locks that
-// gain and checks that a constant input decimates to a constant output.
+// A CIC decimator has transfer H(z) = (1 + z^-1 + ... + z^-(RM-1))^N.
+// For floating input, realize those bounded moving sums directly, instead
+// of maintaining unbounded integrators and subtracting large close values.
 
 @safe:
+
+private struct MovingSum {
+    double[] history;
+    size_t cursor;
+    double sum;
+    double correction;
+
+    this(size_t width) {
+        history = new double[](width);
+    }
+
+    private void add(double x) {
+        // Neumaier-style compensated update. Remove and add separately so
+        // a rounded (x - old) cannot discard the smaller quantity first.
+        double nextSum = sum + x;
+        if (abs(sum) >= abs(x)) {
+            correction += (sum - nextSum) + x;
+        } else {
+            correction += (x - nextSum) + sum;
+        }
+        sum = nextSum;
+    }
+
+    double next(double x) {
+        add(-history[cursor]);
+        history[cursor] = x;
+        add(x);
+        if (++cursor == history.length) {
+            cursor = 0;
+            // Rebuild from the actual finite window once per traversal.
+            // This keeps arithmetic history bounded and amortizes the scan.
+            sum = 0;
+            correction = 0;
+            foreach (sample; history) {
+                add(sample);
+            }
+        }
+        return sum + correction;
+    }
+}
 
 struct CicDecimator {
     int stages;
     int rate;
     int delay;
-    double[] integ;
-    double[] combPrev;
-    double[] combState;
-    int phase;
+    private MovingSum[] windows;
+    private int phase;
 
     this(int stages, int rate, int delay) {
+        enforce(stages >= 0 && rate > 0 && delay > 0, "invalid CIC dimensions");
         this.stages = stages;
         this.rate = rate;
-        this.delay = delay < 1 ? 1 : delay;
-        integ = new double[](stages);
-        combPrev = new double[](stages);
-        combState = new double[](stages);
-        integ[] = 0;
-        combPrev[] = 0;
-        combState[] = 0;
+        this.delay = delay;
+        const ulong width = cast(ulong) rate * cast(ulong) delay;
+        enforce(width <= size_t.max, "CIC window is too large");
+        if (stages != 0) {
+            enforce(width <= size_t.max / cast(size_t) stages, "CIC state size overflow");
+        }
+        windows = new MovingSum[](stages);
+        foreach (ref window; windows) {
+            window = MovingSum(cast(size_t) width);
+        }
     }
 
     double dcGain() const {
         double g = 1;
         foreach (_; 0 .. stages) {
-            g *= rate * delay;
+            g *= cast(double) rate * delay;
         }
         return g;
     }
 
     bool next(double x, out double y) {
         double v = x;
-        foreach (ref acc; integ) {
-            acc += v;
-            v = acc;
+        foreach (ref window; windows) {
+            v = window.next(v);
         }
         phase++;
         if (phase < rate) {
             return false;
         }
         phase = 0;
-        foreach (s; 0 .. stages) {
-            double delayed = combState[s];
-            combState[s] = v;
-            double diff = v - delayed;
-            v = diff;
-        }
         y = v;
         return true;
     }

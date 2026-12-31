@@ -37,3 +37,22 @@ unittest {
     assert(on > off * 20);
     assert(near(sin(0.0), 0.0, 0.0, 0.0));
 }
+
+
+unittest {
+    // The exact endpoint sums are independent of the resonator recurrence.
+    enum n = 100_000;
+    double[] dc = new double[](n);
+    double[] alternating = new double[](n);
+    foreach (i; 0 .. n) {
+        dc[i] = 0.125;
+        alternating[i] = (i % 2 == 0) ? 0.125 : -0.125;
+    }
+    double expected = (n * 0.125) * (n * 0.125);
+    assert(near(goertzelPower(dc, 0), expected, 1e-6, 1e-12));
+    assert(near(goertzelPower(alternating, n / 2), expected, 1e-6, 1e-12));
+    assert(near(goertzelPower(dc, -n), expected, 1e-6, 1e-12));
+    assert(near(goertzelPower(alternating, -n / 2), expected, 1e-6, 1e-12));
+    assert(goertzelPower(dc, n / 2) == 0);
+    assert(goertzelPower(alternating, 0) == 0);
+}

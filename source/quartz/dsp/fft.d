@@ -89,12 +89,21 @@ C[] fftAny(const(C)[] input, bool inverse) {
 
 private C[] bluestein(const(C)[] input, bool inverse) {
     size_t n = input.length;
+    // The convolution length and modular recurrence both need 4*n
+    // representable; larger inputs cannot be allocated safely here.
+    if (n > size_t.max / 4) return [];
     size_t m = nextPow2(2 * n - 1);
     double sign = inverse ? -1.0 : 1.0;
     C[] chirp = new C[](n);
+    // exp(i*pi*k^2/n) is periodic in the integer square modulo 2*n.
+    // Advance that residue by 2*k+1 instead of forming k*k or a large
+    // floating argument. The argument stays in [0,2*pi) in magnitude.
+    const size_t period = 2 * n;
+    size_t residue = 0;
     foreach (k; 0 .. n) {
-        double ang = sign * PI * cast(double) k * cast(double) k / cast(double) n;
+        double ang = sign * PI * cast(double) residue / cast(double) n;
         chirp[k] = C.cis(ang);
+        residue = (residue + 2*k + 1) % period;
     }
     C[] a = new C[](m);
     C[] b = new C[](m);

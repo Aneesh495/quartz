@@ -53,3 +53,31 @@ unittest {
     auto power = periodogram(tone);
     assert(peakBin(power) == cast(int) cycles);
 }
+
+
+unittest {
+    import quartz.math.approx : near;
+    import quartz.dsp.fft : dftNaive;
+    import std.math : PI, cos;
+    double[] nyquist = new double[](64);
+    foreach (i; 0 .. nyquist.length) {
+        nyquist[i] = i % 2 == 0 ? 1.0 : -1.0;
+    }
+    assert(peakBin(periodogram(nyquist)) == 32);
+
+    enum n = 63;
+    double[] tone = new double[](n);
+    auto w = hann(n);
+    auto weighted = new Complex!double[](n);
+    foreach (i; 0 .. n) {
+        tone[i] = cos(2.0 * PI * 7 * i / n);
+        weighted[i] = Complex!double(tone[i] * w[i], 0);
+    }
+    auto power = periodogram(tone);
+    auto reference = dftNaive(weighted, false);
+    assert(power.length == n);
+    assert(peakBin(power) == 7);
+    foreach (i; 0 .. n) {
+        assert(near(power[i], reference[i].mag2(), 1e-9, 1e-10));
+    }
+}

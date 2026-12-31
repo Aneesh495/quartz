@@ -1,7 +1,8 @@
 module quartz.dsp.iir;
 
 import quartz.math.approx : near;
-import std.math : PI, cos, sin, sqrt;
+import std.math : PI, cos, sin, sqrt, tan, isFinite;
+import std.exception : enforce;
 
 // Transposed direct form II biquads. A Butterworth lowpass is a cascade of
 // these sections, designed by the bilinear cookbook rather than by rooting
@@ -70,20 +71,24 @@ struct SosFilter {
 }
 
 SosFilter butterworthLowpass(int order, double cutoff) {
-    if (order < 2) {
-        order = 2;
-    }
-    if ((order % 2) != 0) {
-        order++;
-    }
+    enforce(order >= 1, "Butterworth order must be positive");
+    enforce(isFinite(cutoff) && cutoff > 0 && cutoff < 0.5,
+            "Butterworth cutoff must lie strictly between DC and Nyquist");
     SosFilter filter;
-    int pairs = order / 2;
-    foreach (k; 0 .. pairs) {
-        double theta = PI * (2.0 * k + 1.0) / (2.0 * order);
+    bool odd = (order % 2) != 0;
+    if (odd) {
+        // The unpaired normalized analog pole at -1 maps to a real
+        // digital pole under the prewarped bilinear transform.
+        double k = tan(PI * cutoff);
+        Biquad section;
+        section.b0 = section.b1 = k / (1.0 + k);
+        section.b2 = section.a2 = 0.0;
+        section.a1 = (k - 1.0) / (k + 1.0);
+        filter.sections ~= section;
+    }
+    foreach (k; 0 .. order / 2) {
+        double theta = PI * (k + (odd ? 1.0 : 0.5)) / order;
         double q = 1.0 / (2.0 * cos(theta));
-        if (q < 0) {
-            q = -q;
-        }
         filter.sections ~= lowpassBiquad(cutoff, q);
     }
     return filter;
@@ -158,4 +163,13 @@ unittest {
         assert(filter.sections[0].a2 == 0.0 && filter.sections[0].b2 == 0.0,
                "Odd order needs a first-order pole, not an extra biquad");
     }
+}
+
+unittest {
+    import std.exception : assertThrown;
+    assertThrown(butterworthLowpass(0, 0.1));
+    assertThrown(butterworthLowpass(-1, 0.1));
+    assertThrown(butterworthLowpass(3, 0.0));
+    assertThrown(butterworthLowpass(3, 0.5));
+    assertThrown(butterworthLowpass(3, double.nan));
 }

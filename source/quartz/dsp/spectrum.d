@@ -1,6 +1,6 @@
 module quartz.dsp.spectrum;
 
-import quartz.dsp.fft : fftRadix2;
+import quartz.dsp.fft : fftAny, fftRadix2;
 import quartz.dsp.window : hann;
 import quartz.math.complex : Complex;
 import quartz.math.special : isPow2;
@@ -13,7 +13,7 @@ import quartz.math.special : isPow2;
 
 double[] periodogram(const(double)[] samples) {
     size_t n = samples.length;
-    if (!isPow2(n) || n == 0) {
+    if (n == 0 || n > int.max) {
         return [];
     }
     auto window = hann(cast(int) n);
@@ -21,7 +21,11 @@ double[] periodogram(const(double)[] samples) {
     foreach (i, x; samples) {
         spec[i] = Complex!double(x * window[i], 0);
     }
-    fftRadix2(spec, false);
+    if (isPow2(n)) {
+        fftRadix2(spec, false);
+    } else {
+        spec = fftAny(spec, false);
+    }
     double[] power = new double[](n);
     foreach (i, bin; spec) {
         power[i] = bin.mag2();
@@ -32,7 +36,11 @@ double[] periodogram(const(double)[] samples) {
 int peakBin(const(double)[] power) {
     int best = 0;
     double mag = -1;
-    size_t limit = power.length / 2;
+    if (power.length == 0) {
+        return 0;
+    }
+    // For even n, include the unique Nyquist bin; odd n has a highest positive bin.
+    size_t limit = power.length / 2 + 1;
     foreach (i; 0 .. limit) {
         if (power[i] > mag) {
             mag = power[i];

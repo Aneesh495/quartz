@@ -1,7 +1,8 @@
 module quartz.dsp.iir;
 
 import quartz.math.approx : near;
-import std.math : PI, cos, sin, sqrt;
+import std.math : PI, cos, sin, sqrt, tan, isFinite;
+import std.exception : enforce;
 
 // Transposed direct form II biquads. A Butterworth lowpass is a cascade of
 // these sections, designed by the bilinear cookbook rather than by rooting
@@ -70,20 +71,24 @@ struct SosFilter {
 }
 
 SosFilter butterworthLowpass(int order, double cutoff) {
-    if (order < 2) {
-        order = 2;
-    }
-    if ((order % 2) != 0) {
-        order++;
-    }
+    enforce(order >= 1, "Butterworth order must be positive");
+    enforce(isFinite(cutoff) && cutoff > 0 && cutoff < 0.5,
+            "Butterworth cutoff must lie strictly between DC and Nyquist");
     SosFilter filter;
-    int pairs = order / 2;
-    foreach (k; 0 .. pairs) {
-        double theta = PI * (2.0 * k + 1.0) / (2.0 * order);
+    bool odd = (order % 2) != 0;
+    if (odd) {
+        // The unpaired normalized analog pole at -1 maps to a real
+        // digital pole under the prewarped bilinear transform.
+        double k = tan(PI * cutoff);
+        Biquad section;
+        section.b0 = section.b1 = k / (1.0 + k);
+        section.b2 = section.a2 = 0.0;
+        section.a1 = (k - 1.0) / (k + 1.0);
+        filter.sections ~= section;
+    }
+    foreach (k; 0 .. order / 2) {
+        double theta = PI * (k + (odd ? 1.0 : 0.5)) / order;
         double q = 1.0 / (2.0 * cos(theta));
-        if (q < 0) {
-            q = -q;
-        }
         filter.sections ~= lowpassBiquad(cutoff, q);
     }
     return filter;
@@ -121,4 +126,50 @@ unittest {
     double dc = one.b0 + one.b1 + one.b2;
     double da = 1.0 + one.a1 + one.a2;
     assert(near(dc / da, 1.0, 1e-9, 1e-9));
+}
+
+unittest {
+    import std.math : abs, pow, tan;
+    double responsePower(int n, double cutoff, double freq) {
+        auto sections = butterworthLowpass(n, cutoff).sections;
+        const w = 2.0 * PI * freq;
+        double result = 1.0;
+        foreach (b; sections) {
+            const nr = b.b0 + b.b1*cos(w) + b.b2*cos(2*w);
+            const ni = -b.b1*sin(w) - b.b2*sin(2*w);
+            const dr = 1.0 + b.a1*cos(w) + b.a2*cos(2*w);
+            const di = -b.a1*sin(w) - b.a2*sin(2*w);
+            result *= (nr*nr+ni*ni)/(dr*dr+di*di);
+        }
+        return result;
+    }
+    // Even section formula already uses the bilinear cookbook. Confirm that
+    // it is correct at low and near-Nyquist bandwidth before changing order.
+    foreach (n; [2, 4, 6, 8]) foreach (cutoff; [0.04,0.17,0.43]) {
+        foreach (freq; [0.01,cutoff,0.22,0.47]) {
+            const expected = 1.0/(1.0+pow(tan(PI*freq)/tan(PI*cutoff),2*n));
+            assert(abs(responsePower(n,cutoff,freq)-expected) < 1e-10,
+                   "Even Butterworth digital power differs from the bilinear prototype");
+        }
+    }
+    foreach (n; [1,3,5,7]) foreach (cutoff; [0.04,0.17,0.43]) {
+        foreach (freq; [0.01,cutoff,0.22,0.47]) {
+            const expected = 1.0/(1.0+pow(tan(PI*freq)/tan(PI*cutoff),2*n));
+            assert(abs(responsePower(n,cutoff,freq)-expected) < 1e-10,
+                   "Odd Butterworth digital power differs from requested order");
+        }
+        auto filter = butterworthLowpass(n,cutoff);
+        assert(filter.sections.length == cast(size_t)((n+1)/2));
+        assert(filter.sections[0].a2 == 0.0 && filter.sections[0].b2 == 0.0,
+               "Odd order needs a first-order pole, not an extra biquad");
+    }
+}
+
+unittest {
+    import std.exception : assertThrown;
+    assertThrown(butterworthLowpass(0, 0.1));
+    assertThrown(butterworthLowpass(-1, 0.1));
+    assertThrown(butterworthLowpass(3, 0.0));
+    assertThrown(butterworthLowpass(3, 0.5));
+    assertThrown(butterworthLowpass(3, double.nan));
 }

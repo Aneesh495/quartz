@@ -34,3 +34,29 @@ unittest {
     double evm = evmRms(noisy, ideal);
     assert(evm > 0.05 && evm < 0.15);
 }
+
+unittest {
+    import std.math : isFinite;
+    import std.stdio : writeln;
+    // Independent scale-invariant ratios, including unrepresentable raw
+    // squared magnitudes and subtraction overflow with a finite quotient.
+    double[] actual;
+    foreach (scale; [1.0, 1e-200, 1e200, 1e-308, 1e308]) {
+        Complex!double[] reference = [Complex!double(scale, -0.5*scale), Complex!double(-0.5*scale, scale)];
+        Complex!double[] got = [Complex!double(1.1*scale, -0.55*scale),
+                               Complex!double(-0.55*scale, 1.1*scale)];
+        actual ~= evmRms(got, reference);
+    }
+    actual ~= evmRms([Complex!double(-1e308,0)], [Complex!double(1e308,0)]);
+    actual ~= evmRms([Complex!double(1,0)], [Complex!double(1e-200,0)]);
+    actual ~= evmRms([Complex!double(1e200,0)], [Complex!double(0,0)]);
+    actual ~= evmRms([Complex!double(1e-200,0)], [Complex!double(0,0)]);
+    writeln("EVM scale controls: ", actual);
+    bool allCorrect = true;
+    foreach (i; 0 .. 5) allCorrect &= isFinite(actual[i]) && near(actual[i],0.1,1e-13,1e-13);
+    allCorrect &= near(actual[5],2.0,1e-13,1e-13);
+    allCorrect &= isFinite(actual[6]) && near(actual[6]/1e200,1.0,1e-13,1e-13);
+    allCorrect &= isFinite(actual[7]) && near(actual[7]/1e200,1.0,1e-13,1e-13);
+    allCorrect &= isFinite(actual[8]) && near(actual[8]/1e-200,1.0,1e-13,1e-13);
+    assert(allCorrect,"Finite EVM ratios must not depend on representability of their raw squares");
+}

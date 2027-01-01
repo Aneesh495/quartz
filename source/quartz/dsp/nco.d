@@ -23,7 +23,10 @@ struct Nco {
 
     Complex!double next() {
         Complex!double z = Complex!double.cis(2.0 * PI * phase);
-        phase = wrapHalf(phase + freq);
+        // Reduce integer aliases before adding to the bounded phase, so a
+        // large frequency cannot round away the existing fractional turn.
+        const step = (freq >= 0.5 || freq < -0.5) ? wrapHalf(freq) : freq;
+        phase = wrapHalf(phase + step);
         return z;
     }
 
@@ -59,4 +62,37 @@ unittest {
         assert(near(s.re, 1.0, 1e-6, 1e-6));
         assert(near(s.im, 0.0, 1e-6, 1e-6));
     }
+}
+
+// Sampling cannot distinguish frequencies which differ by an integer number
+// of turns per sample. Test both large signed aliases and public retuning.
+unittest {
+    import std.stdio : writeln;
+    import std.math : ldexp, fabs;
+    const large = cast(double) ldexp(1.0, 53);
+    auto osc = Nco(large, 0.25);
+    double maxError = 0;
+    foreach (i; 0 .. 8) {
+        auto sample = osc.next();
+        const delta = fabs(sample.re) + fabs(sample.im - 1.0);
+        if (delta > maxError) maxError = delta;
+    }
+    auto refOsc = Nco(0.125, -0.25);
+    auto positive = Nco(cast(double) ldexp(1.0, 40) + 0.125, -0.25);
+    auto negative = Nco(-cast(double) ldexp(1.0, 40) + 0.125, -0.25);
+    bool aliases = true;
+    foreach (i; 0 .. 24) {
+        auto expected = refOsc.next();
+        aliases &= nearC(positive.next(), expected, 1e-14, 1e-14);
+        aliases &= nearC(negative.next(), expected, 1e-14, 1e-14);
+    }
+    osc = Nco(0, 0.25);
+    osc.freq = -large;
+    auto a = osc.next(); auto b = osc.next();
+    const below = 0.49999999999999994;
+    writeln("NCO integer-alias error: ", maxError, " shifted aliases: ", aliases,
+            " below half: ", wrapHalf(below));
+    assert(maxError < 1e-14 && aliases && nearC(a, b, 1e-14, 1e-14));
+    assert(wrapHalf(below) == below && wrapHalf(0.5) == -0.5);
+    assert(wrapHalf(-below) == -below && wrapHalf(-0.5) == -0.5);
 }

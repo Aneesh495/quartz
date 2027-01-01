@@ -1,7 +1,7 @@
 module quartz.math.special;
 
 import quartz.math.approx : near;
-import std.math : PI, fabs, floor, sin, sqrt;
+import std.math : PI, fabs, floor, sin, sqrt, trunc;
 
 // Scalar specials that the filter designer, the theory tables, and the FFT
 // bit reversal all share. Series are capped so a coefficient computation can
@@ -45,10 +45,9 @@ double wrapPi(double angle) {
 
 double wrapHalf(double cycles) {
     // Wrap a frequency in cycles into [-0.5, 0.5).
-    double w = cycles - floor(cycles + 0.5);
-    if (w == 0.5) {
-        return -0.5;
-    }
+    double w = cycles - trunc(cycles);
+    if (w >= 0.5) w -= 1.0;
+    if (w < -0.5) w += 1.0;
     return w;
 }
 

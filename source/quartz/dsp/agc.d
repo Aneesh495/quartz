@@ -2,10 +2,14 @@ module quartz.dsp.agc;
 
 import quartz.math.approx : near;
 import quartz.math.complex : Complex;
+import std.algorithm.comparison : min, max;
+import std.math : abs, exp, log, isFinite;
+import std.exception : enforce;
 
-// A one-pole automatic gain control. The gain moves toward the value that
-// puts the output power on the target. A constant-modulus input settles
-// there, which is the property the test locks.
+// A one-pole automatic gain control in logarithmic gain. The setpoint
+// is sqrt(target)/|x|, and the log-domain error contracts by (1-alpha)
+// for a constant-modulus input. This avoids an unstable Euler update
+// with a power error spanning hundreds of orders of magnitude.
 
 @safe:
 
@@ -15,16 +19,30 @@ struct Agc {
     double gain = 1;
 
     Complex!double next(Complex!double x) {
-        Complex!double y = x * gain;
-        double power = y.mag2();
-        double err = target - power;
-        gain += alpha * err * gain;
-        if (gain < 1e-6) {
-            gain = 1e-6;
+        enum double lower = 1e-6, upper = 1e6;
+        enforce(isFinite(target) && target > 0, "AGC target power must be finite and positive");
+        enforce(isFinite(alpha) && alpha >= 0 && alpha <= 1, "AGC alpha must lie in [0,1]");
+        enforce(isFinite(gain) && gain > 0, "AGC gain must be finite and positive");
+        gain = min(upper, max(lower, gain));
+        // Preserve the previous pre-update gain convention. A sample whose
+        // mathematical product exceeds the floating range is not clipped.
+        const y = x * gain;
+        if (!isFinite(x.re) || !isFinite(x.im) || alpha == 0)
+            return y;  // an invalid observation must not poison persistent state
+
+        const double low = cast(double)log(lower), high = cast(double)log(upper);
+        const scale = max(abs(x.re), abs(x.im));
+        double desired = high; // silence can only approach the upper gain bound
+        if (scale != 0) {
+            // log |x| = log(scale) + log(hypot(re/scale,im/scale)).
+            // Neither physical amplitude nor power needs to be representable.
+            const re = x.re / scale, im = x.im / scale;
+            const logAmplitude = log(scale) + 0.5 * log(re*re + im*im);
+            desired = min(high, max(low, cast(double)(0.5 * log(target) - logAmplitude)));
         }
-        if (gain > 1e6) {
-            gain = 1e6;
-        }
+        const current = log(gain);
+        const updated = current + alpha * (desired - current);
+        gain = min(upper, max(lower, cast(double)exp(updated)));
         return y;
     }
 }
@@ -66,4 +84,18 @@ unittest {
     assert(abs(quiet.gain-quietExpected) < 1e-12, "target power determines amplitude gain");
     assert(isFinite(low) && low >= 1e-6 && recovered > 9e5, "wide dynamic-range recovery");
     assert(isFinite(extreme.gain) && extreme.gain == preserved, "nonfinite sample poisoned state");
+}
+
+unittest {
+    import std.exception : assertThrown;
+    auto fixed = Agc(1.0, 0.0, 2.0);
+    fixed.next(Complex!double(1e200,1e200));
+    assert(fixed.gain == 2.0);
+    auto silent = Agc(1.0, 1.0, 1.0);
+    silent.next(Complex!double(0,0));
+    assert(near(silent.gain,1e6,1e-7,1e-12));
+    auto invalid = Agc(0.0, 0.1, 1.0);
+    assertThrown(invalid.next(Complex!double(1,0)));
+    invalid = Agc(1.0, 1.1, 1.0);
+    assertThrown(invalid.next(Complex!double(1,0)));
 }

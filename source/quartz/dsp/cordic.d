@@ -113,3 +113,21 @@ private double atan2Ref(double y, double x) {
     import std.math : atan2;
     return atan2(y, x);
 }
+
+unittest {
+    import std.math : abs, isFinite, atan2;
+    double c,s;
+    foreach(theta; [-PI,-3*PI/4,-2.0,2.0,3*PI/4,PI,7*PI/4,-9*PI/4]) {
+        cordicRotate(theta,c,s);
+        assert(abs(c-cos(theta))<5e-7 && abs(s-sin(theta))<5e-7,
+               "CORDIC rotation left the circular convergence interval");
+    }
+    foreach(scale; [1e-300,1.0,1e300,1e308]) {
+        foreach(sign; [1.0,-1.0]) {
+            const y=scale*sign,x=scale;
+            const got=cordicAtan2(y,x);
+            assert(isFinite(got)&&abs(got-atan2(y,x))<5e-7,
+                   "CORDIC vectoring should be invariant under finite magnitude scaling");
+        }
+    }
+}

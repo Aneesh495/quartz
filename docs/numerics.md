@@ -112,3 +112,8 @@ mixed-scale ratios. An independent known-symbol zero-forcing experiment
 also exercises the LU solve with a common-scale large complex channel.
 This change does not make normal-equation MMSE or the LU absolute rank
 threshold scale-invariant, and no throughput improvement is claimed.
+
+
+### Scale-invariant error vector magnitude
+
+For the overlapping prefix of \(n\) complex samples, EVM is \(\lVert y-r\rVert_2/\lVert r\rVert_2\), with the existing unnormalized RMS fallback \(\lVert y-r\rVert_2/\sqrt{n}\) when every reference component is zero. The complex norm is a sum of both real and imaginary component squares, not an average of per-symbol relative errors. The implementation maintains independent pairs \((S,Q)\) such that a norm is represented by \(S\sqrt{Q}\), rescaling old squared contributions when the largest component scale grows. If the subtraction of two finite opposite-sign components overflows, it is represented by a finite base and a bounded multiplier, not an infinite squared error. Final division combines the mantissas of the two scales and the square-root factor before restoring the exponent; neither the raw energy nor the raw norm need be representable. Empty overlap and the previous IEEE behavior on nonfinite data are preserved, not treated as evidence of valid alignment. The native checks include the same relative complex error across tiny, subnormal and huge scales, a finite quotient of an overflowing subtraction, and the large/small zero-reference RMS case.

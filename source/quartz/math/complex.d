@@ -220,3 +220,32 @@ unittest {
     assert(zero.isZero());
     assert(near(fabs(C(-4, 0).mag() - 4), 0.0, 1e-15, 0.0));
 }
+
+
+unittest {
+    import std.math : isFinite;
+    alias C = Complex!double;
+    // These are scale-invariant analytic quotients. The denominator square
+    // in the direct formula both overflows and underflows on finite inputs.
+    foreach (scale; [1e-300, 1e-200, 1e-100, 1.0, 1e100, 1e200, 1e300]) {
+        auto q = C(2 * scale, -3 * scale) / C(scale, scale);
+        assert(isFinite(q.re) && isFinite(q.im));
+        assert(nearC(q, C(-0.5, -2.5), 1e-13, 1e-13));
+        auto reciprocal = (2 * scale) / C(scale, scale);
+        assert(isFinite(reciprocal.re) && isFinite(reciprocal.im));
+        assert(nearC(reciprocal, C(1, -1), 1e-13, 1e-13));
+    }
+    auto large = C(2e200, -3e200) / C(1e-100, 1e-100);
+    assert(isFinite(large.re) && isFinite(large.im));
+    assert(nearC(large, C(-0.5e300, -2.5e300), 0.0, 1e-13));
+    auto small = C(2e-200, -3e-200) / C(1e100, 1e100);
+    assert(small.re != 0 && small.im != 0);
+    assert(nearC(small, C(-0.5e-300, -2.5e-300), 0.0, 1e-13));
+    // Float instantiation must preserve the same normalized arithmetic.
+    alias F = Complex!float;
+    foreach (scale; [1e-30f, 1e30f]) {
+        auto q = F(2 * scale, -3 * scale) / F(scale, scale);
+        assert(isFinite(q.re) && isFinite(q.im));
+        assert(nearC(q, F(-0.5f, -2.5f), 1e-5f, 1e-5f));
+    }
+}

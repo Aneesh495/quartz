@@ -110,3 +110,26 @@ unittest {
     assert(errors == 0);
     assert(near(eq.weights[2].re, eq.weights[2].re, 0, 0));
 }
+
+
+unittest {
+    // Exact cancellation controls: erroneous filter output triggers a
+    // spurious LMS gradient even when the desired symbol is already matched.
+    alias C = Complex!double;
+    const C[] values = [C(1e16,-1e16), C(1.0,2.0), C(-1e16,1e16)];
+    immutable int[3][6] orders = [[0,1,2],[0,2,1],[1,0,2],
+                                  [1,2,0],[2,0,1],[2,1,0]];
+    foreach (order; orders) {
+        auto eq=Lms(3,0.01);
+        eq.weights[]=C(1.0,0.0);
+        eq.delay[2]=values[order[1]];
+        eq.delay[1]=values[order[2]];
+        auto y=eq.train(values[order[0]],C(1.0,2.0));
+        assert(y.re==1.0 && y.im==2.0,
+               "LMS output lost a representable complex cancellation residual");
+        foreach (w; eq.weights) {
+            assert(w.re==1.0 && w.im==0.0,
+                   "Matched complex output introduced a spurious adaptation gradient");
+        }
+    }
+}

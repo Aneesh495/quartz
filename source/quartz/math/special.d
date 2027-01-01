@@ -1,7 +1,7 @@
 module quartz.math.special;
 
 import quartz.math.approx : near;
-import std.math : PI, fabs, floor, sin, sqrt, trunc;
+import std.math : PI, exp, fabs, floor, isFinite, log, sin, sqrt, trunc;
 
 // Scalar specials that the filter designer, the theory tables, and the FFT
 // bit reversal all share. Series are capped so a coefficient computation can
@@ -9,19 +9,44 @@ import std.math : PI, fabs, floor, sin, sqrt, trunc;
 
 @safe:
 
-double besselI0(double x) {
-    // I0(x) = sum_k ((x/2)^k / k!)^2
-    double half2 = (0.5 * x) * (0.5 * x);
-    double term = 1.0;
-    double sum = 1.0;
+// The positive power series converges rapidly in the bounded region.
+private double besselI0Series(double x) {
+    double half2 = (0.5*x)*(0.5*x);
+    double term = 1.0, sum = 1.0;
     foreach (k; 1 .. 80) {
-        term *= half2 / (cast(double) k * cast(double) k);
+        term *= half2 / (cast(double)k * cast(double)k);
         sum += term;
-        if (term < sum * 1e-16) {
-            break;
-        }
+        if (term < sum*1e-16) break;
     }
     return sum;
+}
+
+// exp(-abs(x))*I0(x), finite for every finite x. Above 50 the
+// positive asymptotic terms decrease to working precision well
+// before the onset of their divergent tail.
+double besselI0Scaled(double x) {
+    x = fabs(x);
+    if (!isFinite(x)) return x == double.infinity ? 0.0 : x;
+    if (x <= 50.0) return exp(-x)*besselI0Series(x);
+    double term = 1.0, sum = 1.0;
+    foreach (k; 1 .. 32) {
+        double odd = 2.0*k - 1.0;
+        double next = term * (odd*odd/(8.0*k)) / x;
+        if (next >= term) break;
+        sum += next;
+        if (next <= sum*1e-16) break;
+        term = next;
+    }
+    return (sum/sqrt(2.0*PI))/sqrt(x);
+}
+
+double besselI0(double x) {
+    x = fabs(x);
+    if (!isFinite(x)) return x;
+    if (x <= 50.0) return besselI0Series(x);
+    // Combine the logarithms before exponentiating, so the result
+    // overflows only when the unscaled function is unrepresentable.
+    return exp(x + log(besselI0Scaled(x)));
 }
 
 double sinc(double x) {

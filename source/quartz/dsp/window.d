@@ -1,8 +1,9 @@
 module quartz.dsp.window;
 
 import quartz.math.approx : near;
-import quartz.math.special : besselI0;
-import std.math : PI, cos, sin, sqrt;
+import quartz.math.special : besselI0Scaled;
+import std.math : PI, cos, exp, fabs, isFinite, log, sin, sqrt;
+import std.exception : enforce;
 
 // Windows for FIR design and for the Welch spectral estimate. The Kaiser
 // window is the one the equiripple-ish designs use; its shape is I0 of a
@@ -85,7 +86,9 @@ double[] kaiser(int n, double beta) {
         w[0] = 1;
         return w;
     }
-    double denom = besselI0(beta);
+    enforce(isFinite(beta), "Kaiser beta must be finite");
+    beta = fabs(beta);
+    double denom = besselI0Scaled(beta);
     double alpha = (n - 1) / 2.0;
     foreach (i; 0 .. n) {
         double r = (i - alpha) / alpha;
@@ -93,7 +96,12 @@ double[] kaiser(int n, double beta) {
         if (inside < 0) {
             inside = 0;
         }
-        w[i] = besselI0(beta * sqrt(inside)) / denom;
+        double root = sqrt(inside);
+        // beta*(1-root) suffers cancellation near the centre.
+        double delta = beta*(r*r/(1.0+root));
+        // Combining the logarithms preserves representable tails even
+        // when exp(-delta) alone would underflow.
+        w[i] = exp(log(besselI0Scaled(beta*root)/denom)-delta);
     }
     return w;
 }
@@ -146,4 +154,40 @@ unittest {
     assert(near(tri[0], 0.0, 1e-12, 0.0));
     assert(near(tri[2], 1.0, 1e-12, 1e-12));
     assert(windowByKind(WindowKind.rectangular, 4).length == 4);
+}
+
+unittest {
+    import std.math : exp, log, isFinite, abs;
+    // Independent scaled integral: I0e(x) = integral exp(x(cos(t)-1))/pi.
+    // Composite Simpson quadrature does not use the production series.
+    double integral(double x) {
+        enum int n = 32768;
+        double sum = 1.0 + exp(-2.0*x);
+        foreach (int i; 1 .. n) {
+            double t = PI*i/n;
+            sum += (i % 2 ? 4.0 : 2.0) * exp(x*(cos(t)-1.0));
+        }
+        return sum/(3.0*n);
+    }
+    foreach (beta; [50.0, 200.0, 700.0, 746.0, 1000.0]) {
+        auto w = kaiser(257, beta);
+        auto negative = kaiser(257, -beta);
+        assert(w[128] == 1.0, "Kaiser centre must remain one");
+        double denom = integral(beta);
+        foreach (i; [0, 1, 32, 64, 96, 127, 128, 129, 255, 256]) {
+            double r = cast(double)(i-128)/128.0;
+            double root = sqrt(1.0-r*r);
+            double expected = exp(log(integral(beta*root)/denom) - beta*(1.0-root));
+            double got = w[i];
+            assert(isFinite(got) && got >= 0.0 && got <= 1.0, "nonfinite/out-of-range Kaiser coefficient");
+            assert(got == negative[i] && got == w[256-i], "Kaiser symmetry failed");
+            if (expected == 0.0) assert(got == 0.0, "expected underflow");
+            else if (expected < double.min_normal) {
+                assert(abs(got/expected - 1.0) < 0.02, "representable subnormal Kaiser tail lost");
+            } else {
+                assert(abs(got/expected - 1.0) < 3e-10,
+                    "Kaiser ratio differs from independent scaled integral");
+            }
+        }
+    }
 }

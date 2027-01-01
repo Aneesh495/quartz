@@ -185,3 +185,23 @@ unittest {
     auto hardVit = viterbiDecode(spec, soft, cast(int) msg.length, true);
     assert(hardBcjr == hardVit);
 }
+
+unittest {
+    import std.math : log, log1p, fabs, isFinite;
+    import std.exception : assertThrown;
+    // Two tiny likelihoods and thirty near-certain conflicting observations:
+    // both complete codeword products underflow, but their odds are finite.
+    uint[] polys = new uint[](32);
+    polys[] = 1u;
+    double[] p = new double[](32);
+    p[] = 0.9999999999999999;
+    p[0..2] = 1e-200;
+    auto llr = bcjrLlr(ConvSpec(2, polys), p, 1, false);
+    double expected = 0;
+    foreach (x; p) expected += log(x) - log1p(-x);
+    assert(isFinite(llr[0]) && fabs(llr[0] - expected) < 1e-9,
+        "finite odds lost when both codeword masses underflow");
+    auto saturated = softToP0([1000.0, -1000.0, 0.0]);
+    assert(saturated == [1.0, 0.0, 0.5]);
+    assertThrown!QuartzError(bcjrLlr(ConvSpec(2, [1u, 1u]), [0.0, 1.0], 1, false));
+}

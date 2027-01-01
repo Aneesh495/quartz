@@ -3,11 +3,10 @@ module quartz.coding.bcjr;
 import quartz.coding.convolutional : ConvSpec, convEncode, convExample;
 import quartz.coding.viterbi : bipolarFromBits, viterbiDecode;
 import quartz.error : QuartzError;
-import std.math : exp;
+import std.math : exp, log, log1p, isFinite;
 
-// Probability-domain BCJR for a rate 1/n feedforward code. Alpha and beta are
-// normalized at every step so a long block does not underflow. The hard
-// decision is compared with Viterbi on the same observations.
+// Log-domain BCJR for a rate 1/n feedforward code. Normalize independent
+// forward/backward rows in log units; their common offsets cancel in odds.
 
 @safe:
 
@@ -32,128 +31,109 @@ private bool branchBit(ConvSpec spec, int state, int bit, int polyIndex) {
     return y;
 }
 
+// Negative infinity represents an impossible path, not a clipped probability.
+private double logAdd(double a, double b) {
+    if (a == -double.infinity) return b;
+    if (b == -double.infinity) return a;
+    double hi = a > b ? a : b;
+    double lo = a > b ? b : a;
+    return hi + log1p(exp(lo - hi));
+}
+
+private void normalizeLog(double[] row) {
+    double peak = -double.infinity;
+    foreach (v; row) if (v > peak) peak = v;
+    if (peak != -double.infinity)
+        foreach (ref v; row) v -= peak;
+}
+
 double[] bcjrLlr(ConvSpec spec, const(double)[] p0, int infoBits, bool terminated) {
+    if (spec.constraint < 2 || spec.constraint > 30 || spec.polys.length == 0 ||
+        infoBits < 0 || (terminated && infoBits > int.max - spec.memory()))
+        throw new QuartzError("invalid BCJR trellis");
     int mem = spec.memory();
     int nstate = 1 << mem;
     int nout = spec.outputs();
     int steps = infoBits + (terminated ? mem : 0);
-    if (p0.length < steps * nout) {
+    if (cast(ulong) steps * nout > p0.length)
         throw new QuartzError("BCJR observation is short");
+
+    // Precompute observations once. log1p retains information near p=0.
+    auto log0 = new double[](cast(size_t) steps * nout);
+    auto log1 = new double[](log0.length);
+    foreach (i; 0 .. log0.length) {
+        double p = p0[i];
+        if (!isFinite(p) || p < 0 || p > 1)
+            throw new QuartzError("invalid BCJR observation probability");
+        log0[i] = p == 0 ? -double.infinity : log(p);
+        log1[i] = p == 1 ? -double.infinity : log1p(-p);
     }
-    double[][] alpha = new double[][](steps + 1, nstate);
-    double[][] beta = new double[][](steps + 1, nstate);
-    foreach (ref row; alpha) {
-        row[] = 0;
+    double branchMetric(int t, int state, int bit) {
+        double result = 0;
+        foreach (p; 0 .. nout) {
+            size_t index = cast(size_t) t * nout + p;
+            result += branchBit(spec, state, bit, p) ? log1[index] : log0[index];
+        }
+        return result;
     }
-    foreach (ref row; beta) {
-        row[] = 0;
-    }
-    alpha[0][0] = 1;
+
+    auto alpha = new double[][](cast(size_t) steps + 1, nstate);
+    auto beta = new double[][](cast(size_t) steps + 1, nstate);
+    foreach (ref row; alpha) row[] = -double.infinity;
+    foreach (ref row; beta) row[] = -double.infinity;
+    alpha[0][0] = 0;
     foreach (t; 0 .. steps) {
-        bool allowInput = !terminated || t < infoBits;
+        int inputs = (!terminated || t < infoBits) ? 2 : 1;
         foreach (state; 0 .. nstate) {
-            if (alpha[t][state] == 0) {
-                continue;
-            }
-            foreach (bit; 0 .. 2) {
-                if (!allowInput && bit != 0) {
-                    continue;
-                }
+            if (alpha[t][state] == -double.infinity) continue;
+            foreach (bit; 0 .. inputs) {
                 int nxt = stepState(state, bit, mem);
-                double gamma = 0.5;
-                foreach (p; 0 .. nout) {
-                    bool y = branchBit(spec, state, bit, p);
-                    double prob0 = p0[t * nout + p];
-                    gamma *= y ? (1.0 - prob0) : prob0;
-                }
-                alpha[t + 1][nxt] += alpha[t][state] * gamma;
+                double mass = alpha[t][state] + branchMetric(t, state, bit);
+                alpha[t + 1][nxt] = logAdd(alpha[t + 1][nxt], mass);
             }
         }
-        double sum = 0;
-        foreach (s; 0 .. nstate) {
-            sum += alpha[t + 1][s];
-        }
-        if (sum > 0) {
-            foreach (s; 0 .. nstate) {
-                alpha[t + 1][s] /= sum;
-            }
-        }
+        normalizeLog(alpha[t + 1]);
     }
-    if (terminated) {
-        beta[steps][0] = 1;
-    } else {
-        beta[steps][] = 1.0 / nstate;
-    }
+    if (terminated) beta[steps][0] = 0;
+    else beta[steps][] = 0;
     for (int t = steps - 1; t >= 0; t--) {
-        bool allowInput = !terminated || t < infoBits;
+        int inputs = (!terminated || t < infoBits) ? 2 : 1;
         foreach (state; 0 .. nstate) {
-            foreach (bit; 0 .. 2) {
-                if (!allowInput && bit != 0) {
-                    continue;
-                }
+            foreach (bit; 0 .. inputs) {
                 int nxt = stepState(state, bit, mem);
-                double gamma = 0.5;
-                foreach (p; 0 .. nout) {
-                    bool y = branchBit(spec, state, bit, p);
-                    double prob0 = p0[t * nout + p];
-                    gamma *= y ? (1.0 - prob0) : prob0;
-                }
-                beta[t][state] += gamma * beta[t + 1][nxt];
+                double mass = branchMetric(t, state, bit) + beta[t + 1][nxt];
+                beta[t][state] = logAdd(beta[t][state], mass);
             }
         }
-        double sum = 0;
-        foreach (s; 0 .. nstate) {
-            sum += beta[t][s];
-        }
-        if (sum > 0) {
-            foreach (s; 0 .. nstate) {
-                beta[t][s] /= sum;
-            }
-        }
+        normalizeLog(beta[t]);
     }
-    double[] llr = new double[](infoBits);
+    if (beta[0][0] == -double.infinity)
+        throw new QuartzError("BCJR observation excludes every codeword");
+    auto llr = new double[](infoBits);
     foreach (t; 0 .. infoBits) {
-        double pBit0 = 0;
-        double pBit1 = 0;
+        double[2] mass = [-double.infinity, -double.infinity];
         foreach (state; 0 .. nstate) {
+            if (alpha[t][state] == -double.infinity) continue;
             foreach (bit; 0 .. 2) {
                 int nxt = stepState(state, bit, mem);
-                double gamma = 0.5;
-                foreach (p; 0 .. nout) {
-                    bool y = branchBit(spec, state, bit, p);
-                    double prob0 = p0[t * nout + p];
-                    gamma *= y ? (1.0 - prob0) : prob0;
-                }
-                double post = alpha[t][state] * gamma * beta[t + 1][nxt];
-                if (bit == 0) {
-                    pBit0 += post;
-                } else {
-                    pBit1 += post;
-                }
+                double post = alpha[t][state] + branchMetric(t, state, bit) + beta[t + 1][nxt];
+                mass[bit] = logAdd(mass[bit], post);
             }
         }
-        if (pBit0 < 1e-300) {
-            pBit0 = 1e-300;
-        }
-        if (pBit1 < 1e-300) {
-            pBit1 = 1e-300;
-        }
-        llr[t] = logRatio(pBit0, pBit1);
+        // Exact one-sided support produces signed infinity. Both sides
+        // impossible would contradict the global support check above.
+        llr[t] = mass[0] - mass[1];
     }
     return llr;
 }
 
-private double logRatio(double a, double b) {
-    import std.math : log;
-    return log(a / b);
-}
-
 double[] softToP0(const(double)[] bipolar) {
-    double[] p0 = new double[](bipolar.length);
+    auto p0 = new double[](bipolar.length);
     foreach (i, s; bipolar) {
-        // A bipolar ±1 observation at unit scale, squashed into (0, 1).
-        double e = exp(s);
-        p0[i] = e / (e + exp(-s));
+        if (s != s) throw new QuartzError("invalid BCJR soft observation");
+        // Neither exponent is positive, even when doubling s overflows.
+        double e = exp(s >= 0 ? -2 * s : 2 * s);
+        p0[i] = s >= 0 ? 1 / (1 + e) : e / (1 + e);
     }
     return p0;
 }
@@ -204,4 +184,43 @@ unittest {
     auto saturated = softToP0([1000.0, -1000.0, 0.0]);
     assert(saturated == [1.0, 0.0, 0.5]);
     assertThrown!QuartzError(bcjrLlr(ConvSpec(2, [1u, 1u]), [0.0, 1.0], 1, false));
+}
+
+unittest {
+    import std.math : fabs, log, log1p, exp;
+    // Enumerate complete codewords rather than use a second trellis.
+    foreach (terminated; [false, true]) {
+        uint[] polys = new uint[](32);
+        polys[0..16] = 1u;
+        polys[16..32] = 3u;
+        auto spec = ConvSpec(2, polys);
+        enum n = 3;
+        double[] p = new double[]((n + (terminated ? 1 : 0)) * 32);
+        foreach (i; 0 .. p.length)
+            p[i] = i % 16 < 2 ? 1e-200 : (i % 3 == 0 ? 0.9 : 0.9999999999999999);
+        double[8] weights;
+        foreach (word; 0 .. 8) {
+            bool[] bits = new bool[](n);
+            foreach (i; 0 .. n) bits[i] = (word & (1 << i)) != 0;
+            auto coded = convEncode(spec, bits, terminated);
+            double weight = 0;
+            foreach (i, b; coded) weight += b ? log1p(-p[i]) : log(p[i]);
+            weights[word] = weight;
+        }
+        auto actual = bcjrLlr(spec, p, n, terminated);
+        foreach (i; 0 .. n) {
+            double[2] peak = [-double.infinity, -double.infinity];
+            double[2] total = [0.0, 0.0];
+            foreach (word, w; weights) {
+                auto bit = (word >> i) & 1;
+                if (w > peak[bit]) peak[bit] = w;
+            }
+            foreach (word, w; weights) {
+                auto bit = (word >> i) & 1;
+                total[bit] += exp(w - peak[bit]);
+            }
+            double expected = (peak[0] - peak[1]) + log(total[0]) - log(total[1]);
+            assert(fabs(actual[i] - expected) < 1e-9);
+        }
+    }
 }

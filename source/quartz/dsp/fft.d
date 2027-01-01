@@ -193,3 +193,24 @@ unittest {
     writefln("Prime-length displaced impulse n=%s max error %.12g RMS %.12g", n, maxError, sqrt(squared/n));
     assert(maxError < 8e-12, "Bluestein phase error exceeds bounded-angle impulse tolerance");
 }
+
+unittest {
+    import std.stdio : writefln;
+    // The DFT of a shifted unit impulse has exactly unit magnitude and a
+    // reduced integer phase. This is independent of the butterfly twiddles.
+    enum size_t n = 1 << 18;
+    foreach (t; [n-1, n/2+13]) {
+        C[] input = new C[](n);
+        foreach (ref x; input) x = C(0, 0);
+        input[t] = C(1, 0);
+        fftRadix2(input, false);
+        double maxError = 0.0;
+        foreach (k, value; input) {
+            auto exact = C.cis(-2.0*PI*cast(double)((cast(ulong)k*t)%n)/cast(double)n);
+            double error = (value-exact).mag();
+            if (error > maxError) maxError = error;
+        }
+        writefln("Radix-2 displaced impulse n=%s t=%s max error %.12g", n, t, maxError);
+        assert(maxError < 2e-12, "Radix-2 long twiddle recurrence accumulated excessive drift");
+    }
+}

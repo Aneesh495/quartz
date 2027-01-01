@@ -32,14 +32,33 @@ struct Biquad {
     }
 }
 
+// Binary64 direct form cannot represent arbitrarily close unit-circle poles.
+// Strict Jury conditions and a DC gain consistency check reject coefficients
+// whose cancellation has already destroyed the represented response.
+private void validateLowpassSection(Biquad s) {
+    const numerator = (s.b0+s.b1)+s.b2;
+    const dc = (1.0+s.a1)+s.a2;
+    const nyquist = (1.0-s.a1)+s.a2;
+    enforce(isFinite(numerator) && isFinite(s.a1) && isFinite(s.a2) &&
+            numerator > 0 && dc > 0 && nyquist > 0 &&
+            s.a2 > -1 && s.a2 < 1 &&
+            numerator >= dc*(1.0-1e-4) && numerator <= dc*(1.0+1e-4),
+            "Lowpass section is not representable with stable binary64 direct-form coefficients");
+}
+
 Biquad lowpassBiquad(double cutoff, double q) {
     // cutoff in cycles per sample.
+    enforce(isFinite(cutoff) && cutoff > 0 && cutoff < 0.5,
+            "Lowpass cutoff must lie strictly between DC and Nyquist");
+    enforce(isFinite(q) && q > 0, "Lowpass Q must be finite and positive");
     double w0 = 2.0 * PI * cutoff;
     double alpha = sin(w0) / (2.0 * q);
     double cw = cos(w0);
-    double b0 = (1.0 - cw) / 2.0;
-    double b1 = 1.0 - cw;
-    double b2 = (1.0 - cw) / 2.0;
+    // Half-angle form avoids subtracting two nearly equal numbers.
+    double half = sin(PI * cutoff);
+    double b0 = half * half;
+    double b1 = 2.0 * b0;
+    double b2 = b0;
     double a0 = 1.0 + alpha;
     double a1 = -2.0 * cw;
     double a2 = 1.0 - alpha;
@@ -49,6 +68,7 @@ Biquad lowpassBiquad(double cutoff, double q) {
     s.b2 = b2 / a0;
     s.a1 = a1 / a0;
     s.a2 = a2 / a0;
+    validateLowpassSection(s);
     return s;
 }
 
@@ -84,6 +104,7 @@ SosFilter butterworthLowpass(int order, double cutoff) {
         section.b0 = section.b1 = k / (1.0 + k);
         section.b2 = section.a2 = 0.0;
         section.a1 = (k - 1.0) / (k + 1.0);
+        validateLowpassSection(section);
         filter.sections ~= section;
     }
     foreach (k; 0 .. order / 2) {
@@ -172,4 +193,28 @@ unittest {
     assertThrown(butterworthLowpass(3, 0.0));
     assertThrown(butterworthLowpass(3, 0.5));
     assertThrown(butterworthLowpass(3, double.nan));
+}
+
+unittest {
+    import std.exception : assertThrown;
+    import std.math : abs, sin;
+    // Tiny positive input must not silently yield a zero-gain or unstable SOS.
+    assertThrown(lowpassBiquad(1e-10, 0.7071067811865476));
+    assertThrown(butterworthLowpass(4, 1e-10));
+    assertThrown(butterworthLowpass(1, 1e-30));
+    assertThrown(lowpassBiquad(0.1, 0.0));
+    assertThrown(lowpassBiquad(0.1, double.nan));
+    assertThrown(lowpassBiquad(0.5, 0.7));
+    assertThrown(lowpassBiquad(-0.01, 0.7));
+    foreach (cutoff; [1e-5, 1e-4, 0.04, 0.2, 0.49]) {
+        const q = 0.7071067811865476;
+        const section = lowpassBiquad(cutoff, q);
+        const expected = sin(PI*cutoff) * sin(PI*cutoff) /
+            (1.0 + sin(2.0*PI*cutoff)/(2.0*q));
+        assert(abs(section.b0-expected) <= expected*1e-13);
+        const dc = section.b0+section.b1+section.b2;
+        const da = (1.0+section.a1)+section.a2;
+        assert(abs(dc/da-1.0) < 1e-4);
+        assert(abs(section.a2) < 1 && da > 0 && (1.0-section.a1)+section.a2 > 0);
+    }
 }

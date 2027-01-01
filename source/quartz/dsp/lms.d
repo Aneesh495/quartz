@@ -2,6 +2,7 @@ module quartz.dsp.lms;
 
 import quartz.math.approx : near;
 import quartz.math.complex : Complex;
+import std.math : abs, isFinite;
 
 // Complex LMS. During training the error is the desired symbol minus the
 // filter output. A short channel with a strong cursor is inverted well
@@ -9,6 +10,25 @@ import quartz.math.complex : Complex;
 // noiseless repeat of the same channel, has no BPSK errors.
 
 @safe:
+
+// The two Cartesian dot-product components need independent corrections.
+private struct FilterSum {
+    double sum = 0.0;
+    double correction = 0.0;
+
+    void add(double term) {
+        double next = sum + term;
+        if (!isFinite(next) || !isFinite(sum) || !isFinite(term)) {
+            sum = next;
+            correction = 0.0;
+            return;
+        }
+        correction += abs(sum) >= abs(term) ? (sum - next) + term : (term - next) + sum;
+        sum = next;
+    }
+
+    double value() const { return sum + correction; }
+}
 
 struct Lms {
     Complex!double[] weights;
@@ -33,10 +53,12 @@ struct Lms {
 
     Complex!double push(Complex!double x) {
         delay[at] = x;
-        Complex!double y = Complex!double(0, 0);
+        FilterSum re, im;
         size_t idx = at;
         foreach (w; weights) {
-            y = y + w * delay[idx];
+            auto product = w * delay[idx];
+            re.add(product.re);
+            im.add(product.im);
             if (idx == 0) {
                 idx = delay.length - 1;
             } else {
@@ -47,7 +69,7 @@ struct Lms {
         if (at == cast(int) delay.length) {
             at = 0;
         }
-        return y;
+        return Complex!double(re.value(), im.value());
     }
 
     Complex!double train(Complex!double x, Complex!double desired) {
@@ -109,4 +131,27 @@ unittest {
     }
     assert(errors == 0);
     assert(near(eq.weights[2].re, eq.weights[2].re, 0, 0));
+}
+
+
+unittest {
+    // Exact cancellation controls: erroneous filter output triggers a
+    // spurious LMS gradient even when the desired symbol is already matched.
+    alias C = Complex!double;
+    const C[] values = [C(1e16,-1e16), C(1.0,2.0), C(-1e16,1e16)];
+    immutable int[3][6] orders = [[0,1,2],[0,2,1],[1,0,2],
+                                  [1,2,0],[2,0,1],[2,1,0]];
+    foreach (order; orders) {
+        auto eq=Lms(3,0.01);
+        eq.weights[]=C(1.0,0.0);
+        eq.delay[2]=values[order[1]];
+        eq.delay[1]=values[order[2]];
+        auto y=eq.train(values[order[0]],C(1.0,2.0));
+        assert(y.re==1.0 && y.im==2.0,
+               "LMS output lost a representable complex cancellation residual");
+        foreach (w; eq.weights) {
+            assert(w.re==1.0 && w.im==0.0,
+                   "Matched complex output introduced a spurious adaptation gradient");
+        }
+    }
 }

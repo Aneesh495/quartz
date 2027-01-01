@@ -137,3 +137,24 @@ unittest {
     assert(near(qy[0].toDouble(), 0.25, 1.0 / 32768.0, 0.0));
     assert(near(qy[1].toDouble(), 0.5, 1.0 / 32768.0, 0.0));
 }
+
+
+unittest {
+    // Literal exact sum: the low-amplitude component survives cancellation
+    // of two large, exactly representable terms. Test all permutations
+    // rather than selecting the numerically convenient ordering.
+    double[][] inputs=[[1e16,1.0,-1e16],[1e16,-1e16,1.0],[1.0,1e16,-1e16],
+                       [-1e16,1.0,1e16],[-1e16,1e16,1.0],[1.0,-1e16,1e16]];
+    foreach (input; inputs) {
+        auto y=firBlock([1.0,1.0,1.0],input);
+        assert(y[2]==1.0,"FIR lost a representable residual under cancellation");
+        auto full=convolve(input,[1.0,1.0,1.0]);
+        assert(full[2]==1.0,"Linear convolution lost a representable residual");
+        alias C=Complex!double;
+        auto complexInput=new C[](input.length);
+        foreach (i,x;input) complexInput[i]=C(x,-x);
+        auto complexResult=convolveComplex(complexInput,[1.0,1.0,1.0]);
+        assert(complexResult[2].re==1.0 && complexResult[2].im==-1.0,
+               "Complex convolution lost independent signed residuals");
+    }
+}

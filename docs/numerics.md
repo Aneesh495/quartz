@@ -85,3 +85,30 @@ its inverse have Frobenius norm `sqrt(n)`.
 SHA-256 is checked against the empty string, `abc`, and the long FIPS vector.
 FNV-1a 64 of the byte `a` is locked to `0xaf63dc4c8601ec8c`. CRC-32 of
 `123456789` is `0xCBF43926`.
+
+## Exponent-scaled complex division
+
+For finite a+ib and nonzero c+id, the direct quotient is
+`(ac+bd + i(bc-ad))/(c²+d²)`. Squaring the original denominator or forming
+the original products can overflow or underflow even when both quotient
+components are representable.
+
+The D implementation represents each product as a bounded significand
+times a power of two. It aligns the two product exponents for each
+numerator component independently and sums their scaled significands.
+For the denominator it uses the larger component's exponent K:
+`D = (c 2^-K)² + (d 2^-K)²`. Thus D is bounded and positive. If a
+numerator's aligned exponent is E, that quotient component is
+`ldexp(numerator / D, E - 2K)`. Scaling is delegated to
+[Phobos frexp/ldexp](https://dlang.org/phobos/std_math_exponential.html).
+Purely real or imaginary denominators use direct scalar division;
+zero and nonfinite operand behavior remains on the previous arithmetic
+path. The finite method avoids premature products at the original
+exponent, not rounding error or mathematically unrepresentable results.
+
+The native controls compare scale-invariant literal quotients for float
+and double over many decades, and both very large and very small finite
+mixed-scale ratios. An independent known-symbol zero-forcing experiment
+also exercises the LU solve with a common-scale large complex channel.
+This change does not make normal-equation MMSE or the LU absolute rank
+threshold scale-invariant, and no throughput improvement is claimed.

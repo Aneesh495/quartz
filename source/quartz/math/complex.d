@@ -63,10 +63,7 @@ struct Complex(T) if (isFloatingPoint!T) {
                 cast(T) (re * rhs.re - im * rhs.im),
                 cast(T) (re * rhs.im + im * rhs.re));
         } else static if (op == "/") {
-            T d = rhs.mag2();
-            return Complex(
-                cast(T) ((re * rhs.re + im * rhs.im) / d),
-                cast(T) ((im * rhs.re - re * rhs.im) / d));
+            return divideScaled(rhs);
         } else {
             static assert(0, "unsupported complex operator " ~ op);
         }
@@ -94,11 +91,76 @@ struct Complex(T) if (isFloatingPoint!T) {
         } else static if (op == "*") {
             return Complex(cast(T) (lhs * re), cast(T) (lhs * im));
         } else static if (op == "/") {
-            T d = mag2();
-            return Complex(cast(T) ((lhs * re) / d), cast(T) ((-lhs * im) / d));
+            return Complex(lhs).divideScaled(this);
         } else {
             static assert(0, "unsupported complex operator " ~ op);
         }
+    }
+
+    // Return a bounded significand and a separate common exponent for
+    // two products. No product is formed in its physical exponent range.
+    private static T productSum(T a, T b, T c, T d, out int exponent) {
+        T p = 0;
+        T q = 0;
+        int ep = 0, eq = 0;
+        if (a != 0 && b != 0) {
+            int ea, eb;
+            T ma = stdmath.frexp(a, ea);
+            T mb = stdmath.frexp(b, eb);
+            p = ma * mb;
+            ep = ea + eb;
+        }
+        if (c != 0 && d != 0) {
+            int ec, ed;
+            T mc = stdmath.frexp(c, ec);
+            T md = stdmath.frexp(d, ed);
+            q = mc * md;
+            eq = ec + ed;
+        }
+        if (p == 0) {
+            exponent = eq;
+            return q;
+        }
+        if (q == 0) {
+            exponent = ep;
+            return p;
+        }
+        exponent = ep > eq ? ep : eq;
+        return stdmath.ldexp(p, ep - exponent) + stdmath.ldexp(q, eq - exponent);
+    }
+
+    private Complex divideScaled(Complex rhs) const {
+        // Preserve the existing arithmetic behavior for nonfinite or zero
+        // divisors. The finite path never squares the physical denominator.
+        if (!stdmath.isFinite(re) || !stdmath.isFinite(im) ||
+            !stdmath.isFinite(rhs.re) || !stdmath.isFinite(rhs.im) || rhs.isZero()) {
+            T d = rhs.mag2();
+            return Complex(
+                cast(T) ((re * rhs.re + im * rhs.im) / d),
+                cast(T) ((im * rhs.re - re * rhs.im) / d));
+        }
+        if (rhs.im == 0) {
+            return Complex(re / rhs.re, im / rhs.re);
+        }
+        if (rhs.re == 0) {
+            return Complex(im / rhs.im, -re / rhs.im);
+        }
+
+        T ar = fabs(rhs.re);
+        T ai = fabs(rhs.im);
+        T largest = ar > ai ? ar : ai;
+        int ed;
+        stdmath.frexp(largest, ed);
+        T cr = stdmath.ldexp(rhs.re, -ed);
+        T ci = stdmath.ldexp(rhs.im, -ed);
+        T denominator = cr * cr + ci * ci;
+
+        int er, ei;
+        T realPart = productSum(re, rhs.re, im, rhs.im, er);
+        T imagPart = productSum(im, rhs.re, -re, rhs.im, ei);
+        return Complex(
+            stdmath.ldexp(realPart / denominator, er - 2 * ed),
+            stdmath.ldexp(imagPart / denominator, ei - 2 * ed));
     }
 
     Complex opOpAssign(string op)(Complex rhs) {

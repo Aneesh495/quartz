@@ -3,12 +3,34 @@ module quartz.dsp.fir;
 import quartz.math.approx : near;
 import quartz.math.complex : Complex, nearC;
 import quartz.math.qformat : Q15;
+import std.math : abs, isFinite;
 
 // Direct-form FIR. The delay line is explicit so a later fixed-point twin
 // can share the tap layout. Convolution is the reference the overlap-add
 // path has to match.
 
 @safe:
+
+// A compensated signed sum retains the residual of large opposing
+// terms without changing the tap order or allocating a streaming buffer.
+// Products still round to double before the summation.
+private struct SignedSum {
+    double sum=0.0;
+    double correction=0.0;
+
+    void add(double term) {
+        double next=sum+term;
+        if (!isFinite(next) || !isFinite(sum) || !isFinite(term)) {
+            sum=next;
+            correction=0.0;
+            return;
+        }
+        correction += abs(sum)>=abs(term) ? (sum-next)+term : (term-next)+sum;
+        sum=next;
+    }
+
+    double value() const {return sum+correction;}
+}
 
 struct Fir {
     double[] taps;
@@ -32,10 +54,10 @@ struct Fir {
             return 0;
         }
         delay[at] = x;
-        double acc = 0;
+        SignedSum acc;
         size_t idx = at;
         foreach (tap; taps) {
-            acc += tap * delay[idx];
+            acc.add(tap * delay[idx]);
             if (idx == 0) {
                 idx = delay.length - 1;
             } else {
@@ -46,7 +68,7 @@ struct Fir {
         if (at == delay.length) {
             at = 0;
         }
-        return acc;
+        return acc.value();
     }
 }
 
@@ -64,11 +86,12 @@ double[] convolve(const(double)[] a, const(double)[] b) {
         return [];
     }
     double[] y = new double[](a.length + b.length - 1);
-    y[] = 0;
-    foreach (i, av; a) {
-        foreach (j, bv; b) {
-            y[i + j] += av * bv;
-        }
+    foreach (k; 0 .. y.length) {
+        const size_t lo=k>=b.length ? k-(b.length-1) : 0;
+        const size_t hi=k<a.length ? k : a.length-1;
+        SignedSum acc;
+        foreach (i; lo .. hi+1) acc.add(a[i]*b[k-i]);
+        y[k]=acc.value();
     }
     return y;
 }
@@ -78,13 +101,15 @@ Complex!double[] convolveComplex(const(Complex!double)[] a, const(double)[] b) {
         return [];
     }
     auto y = new Complex!double[](a.length + b.length - 1);
-    foreach (ref s; y) {
-        s = Complex!double(0, 0);
-    }
-    foreach (i, av; a) {
-        foreach (j, bv; b) {
-            y[i + j] = y[i + j] + av * bv;
+    foreach (k; 0 .. y.length) {
+        const size_t lo=k>=b.length ? k-(b.length-1) : 0;
+        const size_t hi=k<a.length ? k : a.length-1;
+        SignedSum re, im;
+        foreach (i; lo .. hi+1) {
+            re.add(a[i].re*b[k-i]);
+            im.add(a[i].im*b[k-i]);
         }
+        y[k]=Complex!double(re.value(),im.value());
     }
     return y;
 }

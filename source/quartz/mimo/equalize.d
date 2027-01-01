@@ -79,3 +79,18 @@ unittest {
     assert(eye.rows == 2);
     assert(nearM(h, h, 0.0));
 }
+
+
+unittest {
+    // LU must be able to divide by its finite large pivots, not collapse
+    // a well-conditioned common-scale channel into NaN or zero.
+    auto h = Matrix!C.fromRows([
+        [C(2e200, 1e200), C(0.5e200, -0.25e200)],
+        [C(1e200, 0), C(-1e200, 2e200)]
+    ]);
+    auto sent = Matrix!C.fromRows([[C(0.25, -0.5)], [C(-0.5, 0.125)]]);
+    auto received = h * sent;
+    auto decoded = zfEqualize(h, received);
+    assert(nearC(decoded[0, 0], sent[0, 0], 1e-13, 1e-13));
+    assert(nearC(decoded[1, 0], sent[1, 0], 1e-13, 1e-13));
+}

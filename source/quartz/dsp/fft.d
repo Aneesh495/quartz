@@ -42,7 +42,14 @@ void fftRadix2(C[] data, bool inverse) {
                 C v = data[i + j + half] * w;
                 data[i + j] = u + v;
                 data[i + j + half] = u - v;
-                w = w * wlen;
+                // Multiplicative twiddle error grows along a long chain.
+                // Re-anchor every 256 butterflies using the bounded phase,
+                // while retaining cheap multiplication for the other steps.
+                if (j + 1 < half && (j + 1) % 256 == 0) {
+                    w = C.cis(ang * cast(double)(j + 1));
+                } else {
+                    w = w * wlen;
+                }
             }
         }
     }
@@ -199,18 +206,20 @@ unittest {
     // The DFT of a shifted unit impulse has exactly unit magnitude and a
     // reduced integer phase. This is independent of the butterfly twiddles.
     enum size_t n = 1 << 18;
-    foreach (t; [n-1, n/2+13]) {
+    foreach (inverse; [false, true]) foreach (t; [n-1, n/2+13]) {
         C[] input = new C[](n);
         foreach (ref x; input) x = C(0, 0);
         input[t] = C(1, 0);
-        fftRadix2(input, false);
+        fftRadix2(input, inverse);
+        const sign = inverse ? 1.0 : -1.0;
+        const scale = inverse ? cast(double)n : 1.0;
         double maxError = 0.0;
         foreach (k, value; input) {
-            auto exact = C.cis(-2.0*PI*cast(double)((cast(ulong)k*t)%n)/cast(double)n);
-            double error = (value-exact).mag();
+            auto exact = C.cis(sign*2.0*PI*cast(double)((cast(ulong)k*t)%n)/cast(double)n);
+            double error = (value*scale-exact).mag();
             if (error > maxError) maxError = error;
         }
-        writefln("Radix-2 displaced impulse n=%s t=%s max error %.12g", n, t, maxError);
+        writefln("Radix-2 displaced impulse n=%s t=%s inverse=%s max error %.12g", n, t, inverse, maxError);
         assert(maxError < 2e-12, "Radix-2 long twiddle recurrence accumulated excessive drift");
     }
 }

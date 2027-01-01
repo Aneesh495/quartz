@@ -1,8 +1,9 @@
 module quartz.dsp.window;
 
 import quartz.math.approx : near;
-import quartz.math.special : besselI0;
-import std.math : PI, cos, sin, sqrt;
+import quartz.math.special : besselI0Scaled;
+import std.math : PI, cos, exp, fabs, isFinite, log, sin, sqrt;
+import std.exception : enforce;
 
 // Windows for FIR design and for the Welch spectral estimate. The Kaiser
 // window is the one the equiripple-ish designs use; its shape is I0 of a
@@ -85,7 +86,9 @@ double[] kaiser(int n, double beta) {
         w[0] = 1;
         return w;
     }
-    double denom = besselI0(beta);
+    enforce(isFinite(beta), "Kaiser beta must be finite");
+    beta = fabs(beta);
+    double denom = besselI0Scaled(beta);
     double alpha = (n - 1) / 2.0;
     foreach (i; 0 .. n) {
         double r = (i - alpha) / alpha;
@@ -93,7 +96,12 @@ double[] kaiser(int n, double beta) {
         if (inside < 0) {
             inside = 0;
         }
-        w[i] = besselI0(beta * sqrt(inside)) / denom;
+        double root = sqrt(inside);
+        // beta*(1-root) suffers cancellation near the centre.
+        double delta = beta*(r*r/(1.0+root));
+        // Combining the logarithms preserves representable tails even
+        // when exp(-delta) alone would underflow.
+        w[i] = exp(log(besselI0Scaled(beta*root)/denom)-delta);
     }
     return w;
 }

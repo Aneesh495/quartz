@@ -66,8 +66,20 @@ Bit 0 of a polynomial is the current input. The constraint-3 polynomials
 NASA constraint-7 polynomials are `0o171` and `0o133` in that numbering.
 Viterbi maximizes a correlation metric. On messages of length 6 the result
 matches exhaustive maximum likelihood, including a word with two flipped
-coded bits. BCJR is the probability-domain forward-backward algorithm with a
-normalization at every step. Its hard decisions match Viterbi on that code.
+coded bits. BCJR computes marginal bit odds, not the best whole codeword. For branch
+labels y and observed probabilities p, the branch metric is the sum of
+log(p) or log1p(-p) for the corresponding output symbols. Log-add-exp
+combines alternative predecessor/successor paths without multiplying tiny
+probabilities. Subtracting each row's maximum independently preserves
+posterior odds because the common offsets cancel. A bit LLR is the
+difference of the two log-marginal sums; exact zero support yields signed
+infinity, and globally impossible evidence is rejected. The recurrence
+cost is O(T S n) for T steps, S states and n output symbols, using O(T S + T n)
+memory. Native checks enumerate all eight codewords of a memory-dependent
+three-bit trellis with and without its zero tail, as well as a one-bit case
+where both unnormalized probabilities underflow in binary64. Ordinary hard
+decisions are checked against Viterbi on the existing fixture (they need
+not agree in general).
 
 ## Polar
 

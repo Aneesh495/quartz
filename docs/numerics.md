@@ -119,3 +119,23 @@ threshold scale-invariant, and no throughput improvement is claimed.
 For the overlapping prefix of \(n\) complex samples, EVM is \(\lVert y-r\rVert_2/\lVert r\rVert_2\), with the existing unnormalized RMS fallback \(\lVert y-r\rVert_2/\sqrt{n}\) when every reference component is zero. The complex norm is a sum of both real and imaginary component squares, not an average of per-symbol relative errors. The implementation maintains independent pairs \((S,Q)\) such that a norm is represented by \(S\sqrt{Q}\), rescaling old squared contributions when the largest component scale grows. If the subtraction of two finite opposite-sign components overflows, it is represented by a finite base and a bounded multiplier, not an infinite squared error. Final division combines the mantissas of the two scales and the square-root factor before restoring the exponent; neither the raw energy nor the raw norm need be representable. Empty overlap and the previous IEEE behavior on nonfinite data are preserved, not treated as evidence of valid alignment. The native checks include the same relative complex error across tiny, subnormal and huge scales, a finite quotient of an overflowing subtraction, and the large/small zero-reference RMS case.
 
 - [Log-domain automatic gain control](agc-log-update.md): bounded multiplicative recovery and native dynamic-range controls.
+
+
+## Complex LMS cancellation and gradient integrity
+
+For the delay-line values (x_i) and complex taps (w_i), the adaptive
+filter computes (y=\sum_i w_i x_i) and updates each tap by
+(w_i\leftarrow w_i+\mu\overline{x_i}(d-y)). A rounded-away residual in
+the dot product can therefore become a false training gradient, even for
+a perfectly matched desired symbol. Preserve the existing tap order, and
+accumulate the real and imaginary product components with independent
+Neumaier residuals; each already-rounded complex product enters once,
+with constant additional state and (O(T)) work for (T) taps.
+
+The native regression permutes all six orders of the exact terms
+((10^{16},-10^{16}), (1,2), (-10^{16},10^{16})). Their mathematical
+sum is ((1,2)); matched training must return that symbol and leave every
+tap unchanged. The ordinary noiseless equalizer test still exercises
+nonzero adaptation. This is a summation correction, not a guarantee
+against product overflow, arbitrary filter instability, or convergence
+for all learning rates.

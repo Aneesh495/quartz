@@ -90,3 +90,22 @@ unittest {
     assert(berQam16(10.0) < berQam16(4.0));
     assert(near(PI / PI, 1.0, 1e-15, 0.0));
 }
+
+unittest {
+    double capacity = awgnCapacity(1e-30);
+    double rayleigh = berBpskRayleigh(200.0);
+    double ebLow = ebn0FromCapacity(1e-30);
+    double ebHigh = ebn0FromCapacity(1025.0);
+    import std.stdio : writeln;
+    writeln("weak capacity=",capacity," Rayleigh tail=",rayleigh,
+            " low-rate Eb/N0=",ebLow," high-rate Eb/N0=",ebHigh);
+    assert(capacity > 0 && near(capacity / 1e-30, 1.4426950408889634, 1e-13, 1e-13));
+    assert(rayleigh > 0 && near(rayleigh / 1e-21, 2.5, 1e-13, 1e-13));
+    assert(near(ebLow, 0.6931471805599453, 1e-13, 1e-13));
+    assert(near(ebHigh / 1e305, 3.507693921682568, 1e-12, 1e-12));
+    assert(berBpskRayleigh(10000.0) == 0.0);
+    foreach (rate; [1e-30, 1e-15, 0.01, 1.0, 20.0]) {
+        double snr = rate * ebn0FromCapacity(rate);
+        assert(near(awgnCapacity(snr)/rate, 1.0, 1e-12, 1e-12));
+    }
+}

@@ -94,3 +94,36 @@ unittest {
     assert(nearC(decoded[0, 0], sent[0, 0], 1e-13, 1e-13));
     assert(nearC(decoded[1, 0], sent[1, 0], 1e-13, 1e-13));
 }
+
+unittest {
+    import std.math : ldexp, isFinite;
+    // A diagonal complex channel admits an independent scalar ridge solution:
+    // xhat_i = |h_i|^2/(|h_i|^2 + variance) * x_i for a noiseless observation.
+    auto sent = Matrix!C.fromRows([[C(0.25, -0.5), C(0.5, 0.25)],
+                                   [C(-0.5, 0.125), C(0.25, -0.75)]]);
+    foreach (exponent; [-512, 0, 512]) {
+        double s = ldexp(1.0, exponent);
+        double variance = ldexp(1.0, 2 * exponent - 4);
+        auto h = Matrix!C.fromRows([[C(2*s, s), C(0, 0)],
+                                    [C(0, 0), C(0, s)]]);
+        auto received = h * sent;
+        auto zf = zfEqualize(h, received);
+        auto mmse = mmseEqualize(h, received, variance);
+        foreach (i; 0 .. 2) {
+            double energy = i == 0 ? 5.0 : 1.0;
+            foreach (j; 0 .. 2) {
+                C expected = sent[i, j] * C(energy/(energy + 0.0625), 0);
+                assert(isFinite(zf[i, j].re) && isFinite(zf[i, j].im)
+                       && nearC(zf[i, j], sent[i, j], 1e-12, 1e-12),
+                       "ZF rejected a well-conditioned channel under common scaling");
+                assert(isFinite(mmse[i, j].re) && isFinite(mmse[i, j].im)
+                       && nearC(mmse[i, j], expected, 1e-12, 1e-12),
+                       "MMSE lost its regularized solution under common scaling");
+            }
+        }
+    }
+    auto wide = Matrix!C.fromRows([[C(1,0), C(1,0)]]);
+    auto ridge = mmseEqualize(wide, Matrix!C.fromRows([[C(2,0)]]), 1);
+    assert(nearC(ridge[0,0], C(2.0/3,0), 1e-12, 1e-12));
+    assert(nearC(ridge[1,0], C(2.0/3,0), 1e-12, 1e-12));
+}

@@ -97,6 +97,8 @@ unittest {
 
 unittest {
     import std.math : ldexp, isFinite;
+    import std.stdio : writeln;
+    bool zfOk = true, mmseOk = true;
     // A diagonal complex channel admits an independent scalar ridge solution:
     // xhat_i = |h_i|^2/(|h_i|^2 + variance) * x_i for a noiseless observation.
     auto sent = Matrix!C.fromRows([[C(0.25, -0.5), C(0.5, 0.25)],
@@ -113,15 +115,15 @@ unittest {
             double energy = i == 0 ? 5.0 : 1.0;
             foreach (j; 0 .. 2) {
                 C expected = sent[i, j] * C(energy/(energy + 0.0625), 0);
-                assert(isFinite(zf[i, j].re) && isFinite(zf[i, j].im)
-                       && nearC(zf[i, j], sent[i, j], 1e-12, 1e-12),
-                       "ZF rejected a well-conditioned channel under common scaling");
-                assert(isFinite(mmse[i, j].re) && isFinite(mmse[i, j].im)
-                       && nearC(mmse[i, j], expected, 1e-12, 1e-12),
-                       "MMSE lost its regularized solution under common scaling");
+                zfOk = zfOk && isFinite(zf[i, j].re) && isFinite(zf[i, j].im)
+                       && nearC(zf[i, j], sent[i, j], 1e-12, 1e-12);
+                mmseOk = mmseOk && isFinite(mmse[i, j].re) && isFinite(mmse[i, j].im)
+                       && nearC(mmse[i, j], expected, 1e-12, 1e-12);
             }
         }
     }
+    writeln("scale invariance ZF=", zfOk, " MMSE=", mmseOk);
+    assert(zfOk && mmseOk, "scaled equalizers must preserve their analytic solutions");
     auto wide = Matrix!C.fromRows([[C(1,0), C(1,0)]]);
     auto ridge = mmseEqualize(wide, Matrix!C.fromRows([[C(2,0)]]), 1);
     assert(nearC(ridge[0,0], C(2.0/3,0), 1e-12, 1e-12));

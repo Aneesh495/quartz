@@ -2,7 +2,7 @@ module quartz.measure.theory;
 
 import quartz.math.approx : near;
 import quartz.units : undb10;
-import std.math : PI, exp, log, sqrt;
+import std.math : PI, exp, expm1, log, log1p, sqrt;
 import std.mathspecial : erfc;
 
 // Textbook error rates the ideal simulator is allowed to be judged against.
@@ -40,14 +40,17 @@ double berQam16(double ebn0Db) {
 
 double berBpskRayleigh(double ebn0Db) {
     double g = undb10(ebn0Db);
-    return 0.5 * (1.0 - sqrt(g / (1.0 + g)));
+    if (g == double.infinity) return 0.0;
+    // Rationalize 1-sqrt(g/(1+g)); at high SNR its difference
+    // rounds to zero even while the true tail is representable.
+    return (0.5 / (1.0 + g)) / (1.0 + sqrt(g / (1.0 + g)));
 }
 
 double awgnCapacity(double snrLinear) {
     if (snrLinear < 0) {
         snrLinear = 0;
     }
-    return log(1.0 + snrLinear) / log(2.0);
+    return log1p(snrLinear) / log(2.0);
 }
 
 double ebn0FromCapacity(double rateBitsPerSymbol) {
@@ -56,8 +59,14 @@ double ebn0FromCapacity(double rateBitsPerSymbol) {
     if (rateBitsPerSymbol <= 0) {
         return 0;
     }
-    double snr = (2.0 ^^ rateBitsPerSymbol) - 1.0;
-    return snr / rateBitsPerSymbol;
+    if (rateBitsPerSymbol == double.infinity) return double.infinity;
+    const double ln2 = log(2.0);
+    const double x = rateBitsPerSymbol * ln2;
+    // The limiting ratio is ln(2), including when x underflows.
+    if (x < 1e-8) return ln2 * (1.0 + x * (0.5 + x / 6.0));
+    // exp(x) may overflow even though exp(x)/R is finite.
+    if (x > 700.0) return exp(x - log(rateBitsPerSymbol));
+    return expm1(x) / rateBitsPerSymbol;
 }
 
 bool withinPoisson(int errors, int trials, double probability, double sigmas) {
@@ -89,4 +98,23 @@ unittest {
     assert(!withinPoisson(0, 20000, berBpsk(0.0), 4.0));
     assert(berQam16(10.0) < berQam16(4.0));
     assert(near(PI / PI, 1.0, 1e-15, 0.0));
+}
+
+unittest {
+    double capacity = awgnCapacity(1e-30);
+    double rayleigh = berBpskRayleigh(200.0);
+    double ebLow = ebn0FromCapacity(1e-30);
+    double ebHigh = ebn0FromCapacity(1025.0);
+    import std.stdio : writeln;
+    writeln("weak capacity=",capacity," Rayleigh tail=",rayleigh,
+            " low-rate Eb/N0=",ebLow," high-rate Eb/N0=",ebHigh);
+    assert(capacity > 0 && near(capacity / 1e-30, 1.4426950408889634, 1e-13, 1e-13));
+    assert(rayleigh > 0 && near(rayleigh / 1e-21, 2.5, 1e-13, 1e-13));
+    assert(near(ebLow, 0.6931471805599453, 1e-13, 1e-13));
+    assert(near(ebHigh / 1e305, 3.507693921682568, 1e-12, 1e-12));
+    assert(berBpskRayleigh(10000.0) == 0.0);
+    foreach (rate; [1e-30, 1e-15, 0.01, 1.0, 20.0]) {
+        double snr = rate * ebn0FromCapacity(rate);
+        assert(near(awgnCapacity(snr)/rate, 1.0, 1e-12, 1e-12));
+    }
 }

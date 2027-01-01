@@ -1,60 +1,94 @@
 module quartz.mimo.equalize;
 
 import quartz.math.complex : Complex, nearC;
-import quartz.math.factor : cholesky, factorLu;
-import quartz.math.matrix : Matrix, fromReal, nearM;
+import quartz.math.factor : factorLu, qrMgs;
+import quartz.error : QuartzError;
+import std.math : fabs, frexp, isFinite, ldexp, sqrt;
+import quartz.math.matrix : Matrix, nearM;
 import quartz.channel.rng : Xoshiro256;
 
 // Flat MIMO: y = H x + n. Zero forcing inverts a square channel with LU.
-// MMSE solves (H^H H + σ^2 I) x = H^H y with a Hermitian Cholesky factor.
-// Both are checked on a noiseless draw, where they have to agree.
+// MMSE solves an equivalent augmented regularized least-squares problem.
+// Power-of-two scaling keeps both factorization inputs in a useful range.
 
 @safe:
 
 alias C = Complex!double;
 
+// frexp gives an exponent even when 2^exponent itself is not representable.
+private int commonExponent(Matrix!C a, double extra = 0) {
+    double peak = extra;
+    foreach (v; a.a) {
+        if (!isFinite(v.re) || !isFinite(v.im))
+            throw new QuartzError("nonfinite MIMO input");
+        if (fabs(v.re) > peak) peak = fabs(v.re);
+        if (fabs(v.im) > peak) peak = fabs(v.im);
+    }
+    int exponent = 0;
+    if (peak != 0) frexp(peak, exponent);
+    return exponent;
+}
+
+private Matrix!C scaleByExponent(Matrix!C a, int exponent) {
+    auto result = a.dup();
+    foreach (ref v; result.a) {
+        v = C(ldexp(v.re, exponent), ldexp(v.im, exponent));
+        if (!isFinite(v.re) || !isFinite(v.im))
+            throw new QuartzError("MIMO scaled result exceeds finite range");
+    }
+    return result;
+}
+
 Matrix!C zfEqualize(Matrix!C channel, Matrix!C y) {
-    auto lu = factorLu(channel);
+    int hExp = commonExponent(channel);
+    int yExp = commonExponent(y);
+    auto lu = factorLu(scaleByExponent(channel, -hExp));
     Matrix!C x;
-    if (!lu.solve(y, x)) {
+    if (!lu.solve(scaleByExponent(y, -yExp), x)) {
         return Matrix!C(channel.cols, y.cols);
     }
-    return x;
+    return scaleByExponent(x, yExp - hExp);
 }
 
 Matrix!C mmseEqualize(Matrix!C channel, Matrix!C y, double noiseVar) {
-    auto gram = channel.hermitian() * channel;
-    size_t n = gram.rows;
-    foreach (i; 0 .. n) {
-        gram[i, i] = gram[i, i] + fromReal!C(noiseVar);
-    }
-    Matrix!C lower;
-    auto rhs = channel.hermitian() * y;
-    if (!cholesky(gram, lower)) {
+    if (!isFinite(noiseVar) || noiseVar < 0)
+        throw new QuartzError("MMSE requires finite nonnegative noise variance");
+    if (channel.rows == 0 || channel.cols == 0 || y.rows != channel.rows)
+        throw new QuartzError("MMSE channel and observation shape mismatch");
+    if (noiseVar == 0 && channel.rows == channel.cols)
         return zfEqualize(channel, y);
+
+    // Minimize ||[H; sqrt(v) I] x - [y; 0]||^2, without forming H^H H.
+    // Normalize H and sqrt(v) together; normalize y independently and undo
+    // the resulting scalar change of variables after the triangular solve.
+    double regularizer = sqrt(noiseVar);
+    int hExp = commonExponent(channel, regularizer);
+    int yExp = commonExponent(y);
+    auto h = scaleByExponent(channel, -hExp);
+    auto rhs = scaleByExponent(y, -yExp);
+    size_t n = h.cols;
+    auto augmented = Matrix!C(h.rows + n, n);
+    auto observed = Matrix!C(h.rows + n, rhs.cols);
+    foreach (i; 0 .. h.rows) {
+        foreach (j; 0 .. n) augmented[i, j] = h[i, j];
+        foreach (j; 0 .. rhs.cols) observed[i, j] = rhs[i, j];
     }
-    // Solve L L^H x = rhs by forward and back substitution.
-    size_t k = rhs.cols;
-    auto x = Matrix!C(n, k);
-    foreach (col; 0 .. k) {
-        C[] z = new C[](n);
-        foreach (i; 0 .. n) {
-            C sum = rhs[i, col];
-            foreach (j; 0 .. i) {
-                sum = sum - lower[i, j] * z[j];
-            }
-            z[i] = sum / lower[i, i];
-        }
+    foreach (i; 0 .. n) augmented[h.rows + i, i] = C(ldexp(regularizer, -hExp), 0);
+    Matrix!C q, r;
+    // A numerically rank-deficient augmented system is an explicit failure,
+    // not permission to silently discard a positive noise regularizer.
+    qrMgs(augmented, q, r);
+    auto projected = q.hermitian() * observed;
+    auto x = Matrix!C(n, rhs.cols);
+    foreach (col; 0 .. rhs.cols) {
         for (size_t ii = n; ii > 0; ) {
             ii--;
-            C sum = z[ii];
-            foreach (j; ii + 1 .. n) {
-                sum = sum - lower[j, ii].conj() * x[j, col];
-            }
-            x[ii, col] = sum / lower[ii, ii].conj();
+            C sum = projected[ii, col];
+            foreach (j; ii + 1 .. n) sum = sum - r[ii, j] * x[j, col];
+            x[ii, col] = sum / r[ii, ii];
         }
     }
-    return x;
+    return scaleByExponent(x, yExp - hExp);
 }
 
 unittest {
@@ -96,7 +130,6 @@ unittest {
 }
 
 unittest {
-    import std.math : ldexp, isFinite;
     import std.stdio : writeln;
     bool zfOk = true, mmseOk = true;
     // A diagonal complex channel admits an independent scalar ridge solution:

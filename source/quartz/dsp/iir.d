@@ -173,3 +173,27 @@ unittest {
     assertThrown(butterworthLowpass(3, 0.5));
     assertThrown(butterworthLowpass(3, double.nan));
 }
+
+unittest {
+    import std.exception : assertThrown;
+    import std.math : abs, sin;
+    // Tiny positive input must not silently yield a zero-gain or unstable SOS.
+    assertThrown(lowpassBiquad(1e-10, 0.7071067811865476));
+    assertThrown(butterworthLowpass(4, 1e-10));
+    assertThrown(butterworthLowpass(1, 1e-30));
+    assertThrown(lowpassBiquad(0.1, 0.0));
+    assertThrown(lowpassBiquad(0.1, double.nan));
+    assertThrown(lowpassBiquad(0.5, 0.7));
+    assertThrown(lowpassBiquad(-0.01, 0.7));
+    foreach (cutoff; [1e-5, 1e-4, 0.04, 0.2, 0.49]) {
+        const q = 0.7071067811865476;
+        const section = lowpassBiquad(cutoff, q);
+        const expected = sin(PI*cutoff) * sin(PI*cutoff) /
+            (1.0 + sin(2.0*PI*cutoff)/(2.0*q));
+        assert(abs(section.b0-expected) <= expected*1e-13);
+        const dc = section.b0+section.b1+section.b2;
+        const da = (1.0+section.a1)+section.a2;
+        assert(abs(dc/da-1.0) < 1e-4);
+        assert(abs(section.a2) < 1 && da > 0 && (1.0-section.a1)+section.a2 > 0);
+    }
+}

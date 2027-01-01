@@ -184,6 +184,11 @@ unittest {
     auto saturated = softToP0([1000.0, -1000.0, 0.0]);
     assert(saturated == [1.0, 0.0, 0.5]);
     assertThrown!QuartzError(bcjrLlr(ConvSpec(2, [1u, 1u]), [0.0, 1.0], 1, false));
+    auto exact = ConvSpec(2, [1u]);
+    assert(bcjrLlr(exact, [1.0], 1, false)[0] == double.infinity);
+    assert(bcjrLlr(exact, [0.0], 1, false)[0] == -double.infinity);
+    foreach (bad; [-0.01, 1.01, double.nan, double.infinity])
+        assertThrown!QuartzError(bcjrLlr(exact, [bad], 1, false));
 }
 
 unittest {

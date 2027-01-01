@@ -36,12 +36,12 @@ unittest {
 }
 
 unittest {
-    import std.math : isFinite;
+    import std.math : isFinite, ldexp;
     import std.stdio : writeln;
     // Independent scale-invariant ratios, including unrepresentable raw
     // squared magnitudes and subtraction overflow with a finite quotient.
     double[] actual;
-    foreach (scale; [1.0, 1e-200, 1e200, 1e-308, 1e308]) {
+    foreach (scale; [1.0, 1e-200, 1e200, cast(double) ldexp(1.0,-1023), 1e308]) {
         Complex!double[] reference = [Complex!double(scale, -0.5*scale), Complex!double(-0.5*scale, scale)];
         Complex!double[] got = [Complex!double(1.1*scale, -0.55*scale),
                                Complex!double(-0.55*scale, 1.1*scale)];

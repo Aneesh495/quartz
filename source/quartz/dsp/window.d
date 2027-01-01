@@ -147,3 +147,39 @@ unittest {
     assert(near(tri[2], 1.0, 1e-12, 1e-12));
     assert(windowByKind(WindowKind.rectangular, 4).length == 4);
 }
+
+unittest {
+    import std.math : exp, log, isFinite, abs;
+    // Independent scaled integral: I0e(x) = integral exp(x(cos(t)-1))/pi.
+    // Composite Simpson quadrature does not use the production series.
+    double integral(double x) {
+        enum int n = 32768;
+        double sum = 1.0 + exp(-2.0*x);
+        foreach (int i; 1 .. n) {
+            double t = PI*i/n;
+            sum += (i % 2 ? 4.0 : 2.0) * exp(x*(cos(t)-1.0));
+        }
+        return sum/(3.0*n);
+    }
+    foreach (beta; [50.0, 200.0, 700.0, 746.0, 1000.0]) {
+        auto w = kaiser(257, beta);
+        auto negative = kaiser(257, -beta);
+        assert(w[128] == 1.0, "Kaiser centre must remain one");
+        double denom = integral(beta);
+        foreach (i; [0, 1, 32, 64, 96, 127, 128, 129, 255, 256]) {
+            double r = cast(double)(i-128)/128.0;
+            double root = sqrt(1.0-r*r);
+            double expected = exp(log(integral(beta*root)/denom) - beta*(1.0-root));
+            double got = w[i];
+            assert(isFinite(got) && got >= 0.0 && got <= 1.0, "nonfinite/out-of-range Kaiser coefficient");
+            assert(got == negative[i] && got == w[256-i], "Kaiser symmetry failed");
+            if (expected == 0.0) assert(got == 0.0, "expected underflow");
+            else if (expected < double.min_normal) {
+                assert(abs(got/expected - 1.0) < 0.02, "representable subnormal Kaiser tail lost");
+            } else {
+                assert(abs(got/expected - 1.0) < 3e-10,
+                    "Kaiser ratio differs from independent scaled integral");
+            }
+        }
+    }
+}

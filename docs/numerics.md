@@ -172,3 +172,7 @@ For finite z = x + iy, scale by s = max(|x|, |y|). The larger component is sqrt(
 ### Negative integer complex powers
 
 Invert the finite base before exponentiation by squaring instead of building an overflowing positive power and reciprocating it. Widen the signed exponent before negation so `int.min` is defined. The loop costs O(log |n|) complex multiplications and skips the unused final square. Exact dyadic controls cover real and imaginary axes, normal and subnormal float/double boundaries, and the ±1/±i cycle at the signed limit. This does not claim correctly rounded general complex powers or representability outside the scalar range.
+
+### Complex logarithm at scalar range limits
+
+For a finite nonzero Cartesian value, let s=max(|re|,|im|), t=min(|re|,|im|)/s. Then log|z| = log(s)+log1p(t²)/2. The ratio is bounded before squaring and the logarithm never requires the rounded physical magnitude. The phase uses the existing atan2 branch. Native controls use analytic diagonal magnitudes at both scalar exponent limits and the signed branch cut; no general correctly-rounded log modulus is claimed.

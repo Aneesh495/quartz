@@ -482,3 +482,28 @@ unittest {
     auto f = F(0,1).powi(int.min);
     assert(f.re == 1 && f.im == 0);
 }
+
+unittest {
+    import std.conv : to;
+    alias C = Complex!double;
+    alias F = Complex!float;
+    uint failed;
+    // The log of the modulus is finite even when the modulus itself
+    // overflows or rounds a subnormal diagonal to its axial magnitude.
+    foreach (s; [double.max, double.min_normal * double.epsilon]) {
+        const expected = stdmath.log(s) + 0.5 * stdmath.log(2.0);
+        foreach (sign; [-1.0, 1.0]) {
+            auto result = C(s, sign * s).log();
+            if (!(fabs(result.re - expected) < 2e-13 &&
+                  fabs(result.im - sign * stdmath.PI / 4) < 1e-15)) failed++;
+        }
+    }
+    foreach (s; [float.max, float.min_normal * float.epsilon]) {
+        const expected = stdmath.log(cast(double)s) + 0.5 * stdmath.log(2.0);
+        auto result = F(s,s).log();
+        if (!(fabs(result.re - expected) < 2e-5 && fabs(result.im - stdmath.PI / 4) < 1e-6)) failed++;
+    }
+    auto cut = C(-1, -0.0).log();
+    if (!(cut.re == 0 && cut.im == -stdmath.PI)) failed++;
+    assert(failed == 0, "complex logarithm exponent controls failed: " ~ to!string(failed));
+}

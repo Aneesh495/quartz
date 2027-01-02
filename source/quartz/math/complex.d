@@ -444,3 +444,26 @@ unittest {
     assert(isNaN(invalid.re) && isNaN(invalid.im));
     assert(failures == 0, "exact dyadic quotient cancellation controls failed: " ~ to!string(failures));
 }
+
+unittest {
+    import std.math : ldexp;
+    import std.conv : to;
+    alias C = Complex!double;
+    alias F = Complex!float;
+    uint failures;
+    foreach (n; [-10, -1022, -1023, -1024, -1074]) {
+        auto p = C(2, 0).powi(n);
+        auto a = C(0, 2).powi(n);
+        double expected = ldexp(1.0, n);
+        if (!(p.re == expected && p.im == 0)) failures++;
+        int phase = ((n % 4) + 4) % 4;
+        C answer = phase == 0 ? C(expected,0) : phase == 1 ? C(0,expected) :
+                   phase == 2 ? C(-expected,0) : C(0,-expected);
+        if (!(a.re == answer.re && a.im == answer.im)) failures++;
+    }
+    foreach (n; [-126, -127, -128, -149]) {
+        auto p = F(2, 0).powi(n);
+        if (!(p.re == ldexp(1.0f, n) && p.im == 0)) failures++;
+    }
+    assert(failures == 0, "negative integer dyadic power controls failed: " ~ to!string(failures));
+}

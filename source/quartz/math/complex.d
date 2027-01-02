@@ -145,9 +145,10 @@ struct Complex(T) if (isFloatingPoint!T) {
         T realPart = productSum(re, rhs.re, -im, rhs.im, er);
         T imagPart = productSum(re, rhs.im, im, rhs.re, ei);
         T factor = stdmath.frexp(scale, es);
+        // Preserve exact cancellation rather than rescaling a zero mantissa.
         return Complex(
-            stdmath.ldexp(realPart * factor, er + es),
-            stdmath.ldexp(imagPart * factor, ei + es));
+            realPart == 0 ? cast(T) 0 : stdmath.ldexp(realPart * factor, er + es),
+            imagPart == 0 ? cast(T) 0 : stdmath.ldexp(imagPart * factor, ei + es));
     }
 
     private Complex divideScaled(Complex rhs) const {

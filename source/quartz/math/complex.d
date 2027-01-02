@@ -504,6 +504,6 @@ unittest {
         if (!(fabs(result.re - expected) < 2e-5 && fabs(result.im - stdmath.PI / 4) < 1e-6)) failed++;
     }
     auto cut = C(-1, -0.0).log();
-    if (!(cut.re == 0 && cut.im == -stdmath.PI)) failed++;
+    if (!(cut.re == 0 && fabs(cut.im + cast(double) stdmath.PI) < 1e-15 && stdmath.signbit(cut.im))) failed++;
     assert(failed == 0, "complex logarithm exponent controls failed: " ~ to!string(failed));
 }

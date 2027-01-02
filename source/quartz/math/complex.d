@@ -516,3 +516,34 @@ unittest {
     if (!(cut.re == 0 && fabs(cut.im + cast(double) stdmath.PI) < 1e-15 && stdmath.signbit(cut.im))) failed++;
     assert(failed == 0, "complex logarithm exponent controls failed: " ~ to!string(failed));
 }
+
+unittest {
+    import std.conv : to;
+    import std.math : isFinite;
+    alias C=Complex!double;
+    alias F=Complex!float;
+    uint failed;
+    // Magnitude exceeds the scalar range but both Cartesian components fit.
+    double re=stdmath.log(double.max)+0.2;
+    double phase=cast(double)(stdmath.PI/4);
+    double expected=(stdmath.exp(re-stdmath.log(double.max))*stdmath.cos(phase))*double.max;
+    foreach (sign; [-1.0,1.0]) {
+        auto a=C(re,sign*phase).exp();
+        if (!(isFinite(a.re)&&isFinite(a.im)&&fabs(a.re/expected-1)<2e-13&&
+              fabs(a.im/(sign*expected)-1)<2e-13)) failed++;
+    }
+    double smallest=double.min_normal*double.epsilon;
+    auto tiny=C(stdmath.log(smallest)+stdmath.log(2.4),phase).exp();
+    // 2.4 / sqrt(2) rounds to two scalar subnormal units, not one.
+    if (!(tiny.re==2*smallest&&tiny.im==2*smallest)) failed++;
+    float r=stdmath.log(float.max)+0.2f;
+    float p=cast(float)(stdmath.PI/4);
+    float reference=cast(float)((stdmath.exp(cast(double)r-stdmath.log(cast(double)float.max))*
+                                 stdmath.cos(cast(double)p))*float.max);
+    auto f=F(r,p).exp();
+    if (!(isFinite(f.re)&&isFinite(f.im)&&fabs(f.re/reference-1)<2e-5f&&fabs(f.im/reference-1)<2e-5f)) failed++;
+    float minf=float.min_normal*float.epsilon;
+    auto ft=F(stdmath.log(minf)+stdmath.log(2.4f),p).exp();
+    if (!(ft.re==2*minf&&ft.im==2*minf)) failed++;
+    assert(failed==0,"complex exponential range controls failed: "~to!string(failed));
+}

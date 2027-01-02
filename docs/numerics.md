@@ -162,3 +162,7 @@ zero rate and an ordinary exact update are also tested. Previously six
 of these seven controls failed. Float controls independently exercise
 the generic routine; the ordinary LMS loopback remains unchanged in
 scope. No universal convergence or throughput claim is made.
+
+## Principal complex square root
+
+For finite z = x + iy, scale by s = max(|x|, |y|). The larger component is sqrt(s) sqrt((hypot(|x|/s, |y|/s) + |x|/s)/2). The other component follows from 2uv = y, rather than subtracting nearly equal magnitude and real terms. Positive x chooses the real component large; negative x chooses the signed imaginary component large. A signed imaginary zero selects the side of the negative real branch cut. The calculation avoids forming either the physical magnitude or its potentially overflowing sum with |x|, and avoids halving the smallest physical subnormal before the root. Finite inputs retain representable components subject to rounding; nonfinite behavior remains unchanged. Eight native controls previously failed, including exact dyadic components in both half-planes, largest finite diagonals, minimum subnormal, signed cut and float.

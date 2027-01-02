@@ -198,6 +198,25 @@ struct Complex(T) if (isFloatingPoint!T) {
     // Principal square root. The branch cut is the negative real axis, and
     // the returned real part is nonnegative.
     Complex sqrt() const {
+        if (stdmath.isFinite(re) && stdmath.isFinite(im)) {
+            T ar = fabs(re);
+            T ai = fabs(im);
+            T scale = ar > ai ? ar : ai;
+            if (scale == 0) {
+                return Complex(0, im);
+            }
+            // The larger root component is sqrt(scale) times a bounded
+            // factor; derive the smaller component from 2*u*v=im.
+            T normalizedReal = ar / scale;
+            T normalizedImag = ai / scale;
+            T bounded = hypot(normalizedReal, normalizedImag);
+            T large = stdmath.sqrt(scale) * stdmath.sqrt((bounded + normalizedReal) / 2);
+            if (re >= 0) {
+                return Complex(large, im / (2 * large));
+            }
+            return Complex(ai / (2 * large), stdmath.signbit(im) ? -large : large);
+        }
+        // Retain prior nonfinite arithmetic behavior.
         T m = mag();
         if (m == 0) {
             return Complex(0, 0);

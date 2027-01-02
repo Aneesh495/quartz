@@ -155,3 +155,33 @@ unittest {
         }
     }
 }
+
+
+unittest {
+    import std.math : ldexp;
+    import std.conv : to;
+    alias C = Complex!double;
+    struct GradientCase { C x; C target; double step; C expected; }
+    double s=ldexp(1.0,700);
+    double tiny=ldexp(1.0,-700);
+    double largeResult=ldexp(1.0,400);
+    double smallResult=ldexp(1.0,-400);
+    GradientCase[] cases=[
+        GradientCase(C(s,0),C(s,0),ldexp(1.0,-1000),C(largeResult,0)),
+        GradientCase(C(tiny,0),C(tiny,0),ldexp(1.0,1000),C(smallResult,0)),
+        GradientCase(C(2*s,s),C(3*s,4*s),ldexp(1.0,-1000),C(10*largeResult,5*largeResult)),
+        GradientCase(C(s,s),C(s,-s),ldexp(1.0,-1000),C(0,-2*largeResult)),
+        GradientCase(C(2*tiny,tiny),C(3*tiny,4*tiny),ldexp(1.0,1000),C(10*smallResult,5*smallResult)),
+        GradientCase(C(s,s),C(s,s),0.0,C(0,0)),
+        GradientCase(C(2,1),C(3,4),0.125,C(1.25,0.625))
+    ];
+    size_t failures=0;
+    foreach (gradient; cases){
+        auto eq=Lms(1,gradient.step);
+        eq.weights[0]=C(0,0);
+        auto y=eq.train(gradient.x,gradient.target);
+        if (y.re!=0 || y.im!=0 || eq.weights[0].re!=gradient.expected.re ||
+            eq.weights[0].im!=gradient.expected.im) failures++;
+    }
+    assert(failures==0,"LMS finite gradient exponent controls failed: "~to!string(failures));
+}

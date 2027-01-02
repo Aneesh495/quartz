@@ -33,6 +33,35 @@ double goertzelPower(const(double)[] samples, int bin) {
         }
         return total * total;
     }
+    // Real data has conjugate-symmetric power. Reflect the upper half
+    // first; near Nyquist, modulation by (-1)^i brings the frequency to
+    // the low endpoint. Form that angle from integer distance so a small
+    // angle is never recovered by subtracting nearly equal radians.
+    if (k > n / 2) {
+        k = n - k;
+    }
+    bool flip = k > n / 4;
+    double folded = flip ? PI * cast(double)(n - 2 * k) / cast(double)n
+                         : 2.0 * PI * cast(double)k / cast(double)n;
+    if (folded <= PI / 4.0) {
+        // Difference-state recurrence near the repeated root at +1.
+        // d_i = s_i - s_(i-1), d_i = d_(i-1) + x_i + delta*s_(i-1).
+        // delta = 2 cos(w) - 2 = -4 sin(w/2)^2 without cancellation.
+        double halfSine = sin(folded * 0.5);
+        double delta = -4.0 * halfSine * halfSine;
+        double d = 0.0;
+        double state = 0.0;
+        double previous = 0.0;
+        foreach (i, x; samples) {
+            double value = flip && i % 2 != 0 ? -x : x;
+            previous = state;
+            d += value + delta * previous;
+            state += d;
+        }
+        double re = d - 0.5 * delta * previous;
+        double im = sin(folded) * previous;
+        return re * re + im * im;
+    }
     double w = 2.0 * PI * cast(double) k / cast(double) n;
     double cosine = cos(w);
     double coeff = 2.0 * cosine;
@@ -108,4 +137,25 @@ unittest {
         }
     }
     assert(failures==0,"Goertzel analytical two-impulse power controls: "~to!string(failures)~details);
+}
+
+unittest {
+    import std.math : abs;
+    // Dense ordinary-scale input and odd lengths check the modulation
+    // identity, not just sparse impulses or even-length Nyquist bins.
+    foreach (n; [15, 16, 31, 64, 257]) {
+        double[] x=new double[](n);
+        foreach (i; 0..n) x[i]=cast(double)((i*17+3)%23-11)/8.0;
+        foreach (k; 0..n) {
+            double re=0.0, im=0.0;
+            foreach (i; 0..n) {
+                double angle=2.0*PI*cast(double)((i*k)%n)/cast(double)n;
+                re+=x[i]*cos(angle);
+                im+=x[i]*sin(angle);
+            }
+            double wanted=re*re+im*im;
+            assert(near(goertzelPower(x,k),wanted,1e-8,1e-10));
+            assert(near(goertzelPower(x,k-n),wanted,1e-8,1e-10));
+        }
+    }
 }

@@ -81,3 +81,31 @@ unittest {
     assert(goertzelPower(dc, n / 2) == 0);
     assert(goertzelPower(alternating, 0) == 0);
 }
+
+
+unittest {
+    import std.math : abs;
+    import std.conv : to;
+    // Two unit impulses separated by exactly a quarter of the block.
+    // |1 - exp(-i*pi*k/2)|^2 is exactly 2,4,2,0 in each residue class.
+    // Long blocks close to either resonator endpoint expose drift even
+    // though all samples and the expected power are ordinary finite numbers.
+    size_t failures=0;
+    string details;
+    foreach (n; [100_000, 200_000]) {
+        double[] samples=new double[](n);
+        samples[]=0;
+        samples[0]=1;
+        samples[n/4]=-1;
+        foreach (k; [1, 5, n/2-1, n/2-5, -1, -5, n/4+1]) {
+            int residue=(k%4+4)%4;
+            double expected=residue==0?0.0:residue==2?4.0:2.0;
+            double actual=goertzelPower(samples,k);
+            if(abs(actual-expected)>1e-10) {
+                failures++;
+                details ~= " n="~to!string(n)~" k="~to!string(k)~" error="~to!string(actual-expected);
+            }
+        }
+    }
+    assert(failures==0,"Goertzel analytical two-impulse power controls: "~to!string(failures)~details);
+}

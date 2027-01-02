@@ -77,7 +77,7 @@ struct Lms {
         Complex!double err = desired - y;
         size_t idx = at == 0 ? delay.length - 1 : at - 1;
         foreach (ref w; weights) {
-            w = w + delay[idx].conj() * err * mu;
+            w = w + delay[idx].conj().scaledProduct(err, mu);
             if (idx == 0) {
                 idx = delay.length - 1;
             } else {

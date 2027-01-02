@@ -129,6 +129,27 @@ struct Complex(T) if (isFloatingPoint!T) {
         return stdmath.ldexp(p, ep - exponent) + stdmath.ldexp(q, eq - exponent);
     }
 
+    // Evaluate (this * rhs) * scale before restoring the physical exponent.
+    // Useful when a learning-rate or conversion factor compensates an
+    // otherwise overflowing or underflowing intermediate complex product.
+    Complex scaledProduct(Complex rhs, T scale) const {
+        if (!stdmath.isFinite(re) || !stdmath.isFinite(im) ||
+            !stdmath.isFinite(rhs.re) || !stdmath.isFinite(rhs.im) ||
+            !stdmath.isFinite(scale)) {
+            return this * rhs * scale;
+        }
+        if (scale == 0) {
+            return Complex(0, 0);
+        }
+        int er, ei, es;
+        T realPart = productSum(re, rhs.re, -im, rhs.im, er);
+        T imagPart = productSum(re, rhs.im, im, rhs.re, ei);
+        T factor = stdmath.frexp(scale, es);
+        return Complex(
+            stdmath.ldexp(realPart * factor, er + es),
+            stdmath.ldexp(imagPart * factor, ei + es));
+    }
+
     private Complex divideScaled(Complex rhs) const {
         // Preserve the existing arithmetic behavior for nonfinite or zero
         // divisors. The finite path never squares the physical denominator.
@@ -310,4 +331,19 @@ unittest {
         assert(isFinite(q.re) && isFinite(q.im));
         assert(nearC(q, F(-0.5f, -2.5f), 1e-5f, 1e-5f));
     }
+}
+
+
+unittest {
+    import std.math : ldexp, isNaN;
+    alias F=Complex!float;
+    float large=ldexp(1.0f,80);
+    float small=ldexp(1.0f,-80);
+    assert(nearC(F(large,large).scaledProduct(F(large,-large),ldexp(1.0f,-120)),
+                 F(ldexp(1.0f,41),0),0.0f,0.0f));
+    assert(nearC(F(small,0).scaledProduct(F(small,0),ldexp(1.0f,120)),
+                 F(ldexp(1.0f,-40),0),0.0f,0.0f));
+    alias C=Complex!double;
+    auto nonfinite=C(double.infinity,0).scaledProduct(C(1,0),0);
+    assert(isNaN(nonfinite.re) && isNaN(nonfinite.im));
 }

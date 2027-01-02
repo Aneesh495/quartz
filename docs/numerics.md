@@ -123,14 +123,14 @@ For the overlapping prefix of \(n\) complex samples, EVM is \(\lVert y-r\rVert_2
 
 ## Complex LMS cancellation and gradient integrity
 
-For the delay-line values (x_i) and complex taps (w_i), the adaptive
-filter computes (y=\sum_i w_i x_i) and updates each tap by
-(w_i\leftarrow w_i+\mu\overline{x_i}(d-y)). A rounded-away residual in
+For delay-line values `x_i` and complex taps `w_i`, the adaptive
+filter computes `y = sum(w_i x_i)` and updates each tap by
+`w_i <- w_i + mu conj(x_i) (d - y)`. A rounded-away residual in
 the dot product can therefore become a false training gradient, even for
 a perfectly matched desired symbol. Preserve the existing tap order, and
 accumulate the real and imaginary product components with independent
 Neumaier residuals; each already-rounded complex product enters once,
-with constant additional state and (O(T)) work for (T) taps.
+with constant additional state and O(T) work for T taps.
 
 The native regression permutes all six orders of the exact terms
 ((10^{16},-10^{16}), (1,2), (-10^{16},10^{16})). Their mathematical
@@ -139,3 +139,26 @@ tap unchanged. The ordinary noiseless equalizer test still exercises
 nonzero adaptation. This is a summation correction, not a guarantee
 against product overflow, arbitrary filter instability, or convergence
 for all learning rates.
+
+
+### Exponent-scaled gradient
+
+The LMS update is a three-factor expression: a complex product and
+real learning rate, not a standalone complex product. For finite
+operands, compute each of its two Cartesian sums through independent
+binary-significand products and their aligned common exponent. Decompose
+the rate as a significand and exponent, multiply the bounded Cartesian
+sum by that significand, and restore the sum of exponents once using
+`ldexp`. This reuses the complex quotient's product-alignment primitive
+without changing the normal scale of the filter output. Finite zero
+learning rate contributes a zero gradient; nonfinite operands retain the
+prior IEEE arithmetic. The routine does not prevent a mathematically
+unrepresentable increment or overflow in adding it to an existing tap.
+
+The native adaptive-path test uses exact powers of two: two factors
+2^700 times 2^-1000 must contribute 2^400, while two factors 2^-700
+times 2^1000 contribute 2^-400. Mixed Cartesian terms, cancellation,
+zero rate and an ordinary exact update are also tested. Previously six
+of these seven controls failed. Float controls independently exercise
+the generic routine; the ordinary LMS loopback remains unchanged in
+scope. No universal convergence or throughput claim is made.

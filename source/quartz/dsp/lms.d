@@ -176,12 +176,16 @@ unittest {
         GradientCase(C(2,1),C(3,4),0.125,C(1.25,0.625))
     ];
     size_t failures=0;
-    foreach (gradient; cases){
+    string details;
+    foreach (i, gradient; cases){
         auto eq=Lms(1,gradient.step);
         eq.weights[0]=C(0,0);
         auto y=eq.train(gradient.x,gradient.target);
         if (y.re!=0 || y.im!=0 || eq.weights[0].re!=gradient.expected.re ||
-            eq.weights[0].im!=gradient.expected.im) failures++;
+            eq.weights[0].im!=gradient.expected.im) {
+            failures++;
+            details ~= " case "~to!string(i)~" got "~to!string(eq.weights[0])~" wanted "~to!string(gradient.expected);
+        }
     }
-    assert(failures==0,"LMS finite gradient exponent controls failed: "~to!string(failures));
+    assert(failures==0,"LMS finite gradient exponent controls failed: "~to!string(failures)~details);
 }

@@ -336,11 +336,13 @@ unittest {
 
 unittest {
     import std.math : ldexp, isNaN;
+    import std.conv : to;
     alias F=Complex!float;
     float large=ldexp(1.0f,80);
     float small=ldexp(1.0f,-80);
-    assert(nearC(F(large,large).scaledProduct(F(large,-large),ldexp(1.0f,-120)),
-                 F(ldexp(1.0f,41),0),0.0f,0.0f));
+    auto largeProduct=F(large,large).scaledProduct(F(large,-large),ldexp(1.0f,-120));
+    assert(nearC(largeProduct,F(ldexp(1.0f,41),0),0.0f,0.0f),
+           "scaled float product "~to!string(largeProduct));
     assert(nearC(F(small,0).scaledProduct(F(small,0),ldexp(1.0f,120)),
                  F(ldexp(1.0f,-40),0),0.0f,0.0f));
     alias C=Complex!double;

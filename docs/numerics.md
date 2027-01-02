@@ -176,3 +176,7 @@ Invert the finite base before exponentiation by squaring instead of building an 
 ### Complex logarithm at scalar range limits
 
 For a finite nonzero Cartesian value, let s=max(|re|,|im|), t=min(|re|,|im|)/s. Then log|z| = log(s)+log1p(t²)/2. The ratio is bounded before squaring and the logarithm never requires the rounded physical magnitude. The phase uses the existing atan2 branch. Native controls use analytic diagonal magnitudes at both scalar exponent limits and the signed branch cut; no general correctly-rounded log modulus is claimed.
+
+### Cartesian exponential at scalar magnitude limits
+
+For finite inputs near the scalar exponent boundaries, form h=exp(re/2), then evaluate (h cos(im))h and (h sin(im))h. This avoids rounding the scalar magnitude to infinity or to a subnormal multiple before the Cartesian projection; ordinary finite inputs retain the existing direct path. Independent tests use finite projections of a magnitude greater than the format maximum and analytic 2.4-subnormal-unit diagonal magnitudes in both scalar formats. This does not imply arbitrary extended-range or correctly rounded complex exponentials.

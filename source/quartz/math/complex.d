@@ -181,8 +181,8 @@ struct Complex(T) if (isFloatingPoint!T) {
         T realPart = productSum(re, rhs.re, im, rhs.im, er);
         T imagPart = productSum(im, rhs.re, -re, rhs.im, ei);
         return Complex(
-            stdmath.ldexp(realPart / denominator, er - 2 * ed),
-            stdmath.ldexp(imagPart / denominator, ei - 2 * ed));
+            realPart == 0 ? realPart : stdmath.ldexp(realPart / denominator, er - 2 * ed),
+            imagPart == 0 ? imagPart : stdmath.ldexp(imagPart / denominator, ei - 2 * ed));
     }
 
     Complex opOpAssign(string op)(Complex rhs) {

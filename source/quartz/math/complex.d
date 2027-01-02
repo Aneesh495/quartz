@@ -350,3 +350,42 @@ unittest {
     auto nonfinite=C(double.infinity,0).scaledProduct(C(1,0),0);
     assert(isNaN(nonfinite.re) && isNaN(nonfinite.im));
 }
+
+
+unittest {
+    import std.math : isFinite, ldexp, signbit;
+    alias C = Complex!double;
+    alias F = Complex!float;
+    // Analytic dyadic controls on both sides of the cut, plus finite roots
+    // of inputs whose physical magnitude overflows or whose half underflows.
+    double large = ldexp(1.0, 100);
+    double imag = ldexp(1.0, -20);
+    double expectedLarge = ldexp(1.0, 50);
+    double expectedSmall = ldexp(1.0, -71);
+    uint failures;
+    foreach (sign; [-1.0, 1.0]) {
+        auto p = C(large, sign * imag).sqrt();
+        auto n = C(-large, sign * imag).sqrt();
+        if (!(p.re == expectedLarge && p.im == sign * expectedSmall)) failures++;
+        if (!(n.re == expectedSmall && n.im == sign * expectedLarge)) failures++;
+    }
+    auto huge = C(double.max, double.max).sqrt();
+    real bigRef = stdmath.sqrt(cast(real) double.max) *
+        stdmath.sqrt((stdmath.sqrt(2.0L) + 1) / 2);
+    real smallRef = cast(real) double.max / (2 * bigRef);
+    if (!(isFinite(huge.re) && isFinite(huge.im) &&
+          fabs(huge.re / bigRef - 1) < 2e-15 && fabs(huge.im / smallRef - 1) < 2e-15))
+        failures++;
+    double tiny = double.min_normal * double.epsilon;
+    auto tinyRoot = C(0, tiny).sqrt();
+    double refTiny = stdmath.sqrt(tiny) / stdmath.sqrt(2.0);
+    if (!(tinyRoot.re > 0 && tinyRoot.im > 0 &&
+          fabs(tinyRoot.re / refTiny - 1) < 2e-15 && fabs(tinyRoot.im / refTiny - 1) < 2e-15))
+        failures++;
+    auto negativeCut = C(-4, -0.0).sqrt();
+    if (!(negativeCut.re == 0 && negativeCut.im == -2 && signbit(negativeCut.im))) failures++;
+    auto f = F(ldexp(1.0f, 80), ldexp(1.0f, -20)).sqrt();
+    if (!(f.re == ldexp(1.0f, 40) && f.im == ldexp(1.0f, -61))) failures++;
+    import std.conv : to;
+    assert(failures == 0, "principal root finite/cut controls failed: " ~ to!string(failures));
+}

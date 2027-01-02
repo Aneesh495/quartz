@@ -243,18 +243,19 @@ struct Complex(T) if (isFloatingPoint!T) {
         if (n == 0) {
             return Complex(1, 0);
         }
-        if (n < 0) {
-            return Complex(1, 0) / powi(-n);
-        }
         Complex result = Complex(1, 0);
         Complex base = this;
-        int e = n;
+        long e = n; // Widen before negating int.min.
+        if (e < 0) {
+            base = Complex(1, 0) / base;
+            e = -e;
+        }
         while (e > 0) {
             if ((e & 1) != 0) {
                 result = result * base;
             }
-            base = base * base;
             e >>= 1;
+            if (e != 0) base = base * base;
         }
         return result;
     }
@@ -443,4 +444,41 @@ unittest {
     auto invalid = C(1, 0) / C(0, 0);
     assert(isNaN(invalid.re) && isNaN(invalid.im));
     assert(failures == 0, "exact dyadic quotient cancellation controls failed: " ~ to!string(failures));
+}
+
+unittest {
+    import std.math : ldexp;
+    import std.conv : to;
+    alias C = Complex!double;
+    alias F = Complex!float;
+    uint failures;
+    foreach (n; [-10, -1022, -1023, -1024, -1074]) {
+        auto p = C(2, 0).powi(n);
+        auto a = C(0, 2).powi(n);
+        double expected = ldexp(1.0, n);
+        if (!(p.re == expected && p.im == 0)) failures++;
+        int phase = ((n % 4) + 4) % 4;
+        C answer = phase == 0 ? C(expected,0) : phase == 1 ? C(0,expected) :
+                   phase == 2 ? C(-expected,0) : C(0,-expected);
+        if (!(a.re == answer.re && a.im == answer.im)) failures++;
+    }
+    foreach (n; [-126, -127, -128, -149]) {
+        auto p = F(2, 0).powi(n);
+        if (!(p.re == ldexp(1.0f, n) && p.im == 0)) failures++;
+    }
+    assert(failures == 0, "negative integer dyadic power controls failed: " ~ to!string(failures));
+}
+
+unittest {
+    alias C = Complex!double;
+    alias F = Complex!float;
+    // The magnitude 2^31 has no positive signed int representation.
+    foreach (z; [C(1,0), C(-1,0), C(0,1), C(0,-1)]) {
+        auto a = z.powi(int.min);
+        auto b = z.powi(int.min + 1);
+        assert(a.re == 1 && a.im == 0);
+        assert(b.re == z.re && b.im == z.im);
+    }
+    auto f = F(0,1).powi(int.min);
+    assert(f.re == 1 && f.im == 0);
 }

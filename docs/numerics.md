@@ -168,3 +168,7 @@ scope. No universal convergence or throughput claim is made.
 ## Principal complex square root
 
 For finite z = x + iy, scale by s = max(|x|, |y|). The larger component is sqrt(s) sqrt((hypot(|x|/s, |y|/s) + |x|/s)/2). The other component follows from 2uv = y, rather than subtracting nearly equal magnitude and real terms. Positive x chooses the real component large; negative x chooses the signed imaginary component large. A signed imaginary zero selects the side of the negative real branch cut. The calculation avoids forming either the physical magnitude or its potentially overflowing sum with |x|, and avoids halving the smallest physical subnormal before the root. Finite inputs retain representable components subject to rounding; nonfinite behavior remains unchanged. Eight native controls previously failed, including exact dyadic components in both half-planes, largest finite diagonals, minimum subnormal, signed cut and float.
+
+### Negative integer complex powers
+
+Invert the finite base before exponentiation by squaring instead of building an overflowing positive power and reciprocating it. Widen the signed exponent before negation so `int.min` is defined. The loop costs O(log |n|) complex multiplications and skips the unused final square. Exact dyadic controls cover real and imaginary axes, normal and subnormal float/double boundaries, and the ±1/±i cycle at the signed limit. This does not claim correctly rounded general complex powers or representability outside the scalar range.

@@ -181,8 +181,8 @@ struct Complex(T) if (isFloatingPoint!T) {
         T realPart = productSum(re, rhs.re, im, rhs.im, er);
         T imagPart = productSum(im, rhs.re, -re, rhs.im, ei);
         return Complex(
-            stdmath.ldexp(realPart / denominator, er - 2 * ed),
-            stdmath.ldexp(imagPart / denominator, ei - 2 * ed));
+            realPart == 0 ? realPart : stdmath.ldexp(realPart / denominator, er - 2 * ed),
+            imagPart == 0 ? imagPart : stdmath.ldexp(imagPart / denominator, ei - 2 * ed));
     }
 
     Complex opOpAssign(string op)(Complex rhs) {
@@ -407,4 +407,40 @@ unittest {
     if (!(f.re == ldexp(1.0f, 40) && f.im == ldexp(1.0f, -61))) failures++;
     import std.conv : to;
     assert(failures == 0, "principal root finite/cut controls failed: " ~ to!string(failures));
+}
+
+unittest {
+    import std.math : ldexp, isNaN;
+    import std.conv : to;
+    alias C = Complex!double;
+    alias F = Complex!float;
+    uint failures;
+    // Exact dyadic quotients, including cancelled Cartesian products at
+    // large independent scales. A zero result must not acquire an exponent.
+    foreach (exponents; [[600, -400], [-400, 600], [0, 0]]) {
+        double n = ldexp(1.0, exponents[0]);
+        double d = ldexp(1.0, exponents[1]);
+        double q = ldexp(1.0, exponents[0] - exponents[1]);
+        auto a = C(n, n) / C(d, d);
+        auto b = C(n, -n) / C(d, d);
+        auto c = C(-n, n) / C(d, -d);
+        auto z = C(0, 0) / C(d, d);
+        if (!(a.re == q && a.im == 0)) failures++;
+        if (!(b.re == 0 && b.im == -q)) failures++;
+        if (!(c.re == -q && c.im == 0)) failures++;
+        if (!z.isZero()) failures++;
+    }
+    foreach (exponents; [[80, -40], [-40, 80]]) {
+        float n = ldexp(1.0f, exponents[0]);
+        float d = ldexp(1.0f, exponents[1]);
+        float q = ldexp(1.0f, exponents[0] - exponents[1]);
+        auto a = F(n, n) / F(d, d);
+        auto b = F(n, -n) / F(d, d);
+        if (!(a.re == q && a.im == 0)) failures++;
+        if (!(b.re == 0 && b.im == -q)) failures++;
+        if (!(F(0, 0) / F(d, d)).isZero()) failures++;
+    }
+    auto invalid = C(1, 0) / C(0, 0);
+    assert(isNaN(invalid.re) && isNaN(invalid.im));
+    assert(failures == 0, "exact dyadic quotient cancellation controls failed: " ~ to!string(failures));
 }

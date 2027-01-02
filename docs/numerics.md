@@ -101,6 +101,8 @@ For the denominator it uses the larger component's exponent K:
 numerator's aligned exponent is E, that quotient component is
 `ldexp(numerator / D, E - 2K)`. Scaling is delegated to
 [Phobos frexp/ldexp](https://dlang.org/phobos/std_math_exponential.html).
+An exactly cancelled Cartesian numerator is returned without exponent restoration, retaining its zero value. The native dyadic controls include finite quotients at independent extreme exponents, real/imaginary cancellation and zero numerators for both double and float.
+
 Purely real or imaginary denominators use direct scalar division;
 zero and nonfinite operand behavior remains on the previous arithmetic
 path. The finite method avoids premature products at the original
